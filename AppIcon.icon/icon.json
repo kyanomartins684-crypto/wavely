@@ -1,0 +1,21 @@
+{
+  "groups": [
+    {
+      "name": "Wavely",
+      "layers": [
+        {
+          "name": "Icon",
+          "image-name": "icon.png"
+        }
+      ],
+      "shadow": { "kind": "neutral", "opacity": 0.35 },
+      "specular": false,
+      "lighting": "combined",
+      "translucency": { "enabled": false, "value": 0.5 }
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["iOS", "macOS"],
+    "circles": ["watchOS"]
+  }
+}

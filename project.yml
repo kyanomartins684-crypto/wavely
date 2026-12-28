@@ -1,0 +1,112 @@
+name: Wavely
+options:
+  bundleIdPrefix: com.midnightglasser
+  deploymentTarget:
+    iOS: "18.0"
+    macOS: "15.0"
+    watchOS: "11.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    WATCHOS_DEPLOYMENT_TARGET: "11.0"
+
+targets:
+  Wavely:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Wavely
+        type: group
+      - path: AppIcon.icon
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.midnightglasser.music
+        INFOPLIST_FILE: Wavely/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Wavely/Wavely.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_TARGETED_SCENES: YES
+        ENABLE_PREVIEWS: YES
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC: YES
+        SUPPORTS_WATCH: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+    entitlements:
+      path: Wavely/Wavely.entitlements
+      properties:
+        com.apple.developer.musickit: true
+
+  WavelymacOS:
+    type: application
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Wavely
+        type: group
+      - path: AppIcon.icon
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.midnightglasser.music.mac
+        INFOPLIST_FILE: Wavely/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Wavely/WavelyMac.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_TARGETED_SCENES: YES
+        ENABLE_PREVIEWS: YES
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+
+  WavelywatchOS:
+    type: application
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources:
+      - path: Wavely
+        type: group
+      - path: AppIcon.icon
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.midnightglasser.music.watch
+        INFOPLIST_FILE: Wavely/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Wavely/Wavely.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_TARGETED_SCENES: YES
+        ENABLE_PREVIEWS: YES
+        PRODUCT_NAME: "$(TARGET_NAME)"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        TARGETED_DEVICE_FAMILY: "2"
+
+schemes:
+  Wavely:
+    build:
+      targets:
+        Wavely: all
+        WavelymacOS: all
+        WavelywatchOS: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    profile:
+      config: Release
+    archive:
+      config: Release
+    analyze:
+      config: Debug

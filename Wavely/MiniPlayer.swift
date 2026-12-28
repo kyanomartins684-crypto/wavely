@@ -1,0 +1,207 @@
+import SwiftUI
+
+/// Floating now-playing bar, styled like the Music app bar: controls, artwork,
+/// title and artist, a slim progress bar, and an ellipsis to open Now Playing.
+/// The bar background takes the main color of the song artwork.
+struct MiniPlayer: View {
+    @EnvironmentObject var services: AppServices
+    @State private var showingNowPlaying = false
+    @State private var palette: ArtworkPalette?
+
+    private var music: AppleMusicService { services.appleMusic }
+
+    /// Text and icon color for the bar: dark on light artwork colors, white on dark ones.
+    private var barInk: Color {
+        #if os(macOS)
+        return WavelyColors.ink
+        #else
+        guard let palette else { return WavelyColors.ink }
+        return palette.primaryLuminance > 0.6 ? Color(red: 0.08, green: 0.08, blue: 0.1) : .white
+        #endif
+    }
+
+    var body: some View {
+        if let track = music.currentTrack {
+            let ink = barInk
+            HStack(spacing: 8) {
+                #if !os(watchOS)
+                Button {
+                    music.playPrevious()
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundColor(ink)
+                        .frame(width: 32, height: 32)
+                        .wavelyGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    music.togglePlayPause()
+                } label: {
+                    Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundColor(ink)
+                        .frame(width: 36, height: 36)
+                        .wavelyGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    music.playNext()
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundColor(ink)
+                        .frame(width: 32, height: 32)
+                        .wavelyGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                #endif
+
+                ArtworkView(url: track.artworkURL, size: CGSize(width: 44, height: 44), cornerRadius: 10)
+                    .onTapGesture { openNowPlaying(track) }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(track.title)
+                        .font(.wavely(13))
+                        .foregroundColor(ink)
+                        .lineLimit(1)
+                    if track.sourceType == .localFile, let error = music.playbackError {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(error)
+                        }
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(ink)
+                        .lineLimit(2)
+                    } else {
+                        Text(track.artistName)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(ink.opacity(0.74))
+                            .lineLimit(1)
+                    }
+                    if duration > 0 {
+                        MiniProgressBar()
+                            .padding(.top, 2)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { openNowPlaying(track) }
+
+                Spacer(minLength: 2)
+
+                Button {
+                    services.toggleFavorite(track)
+                } label: {
+                    Image(systemName: services.isFavorite(track) ? "star.fill" : "star")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundColor(services.isFavorite(track) ? .yellow : ink)
+                        .frame(width: 32, height: 32)
+                        .wavelyGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    openNowPlaying(track)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundColor(ink)
+                        .frame(width: 32, height: 32)
+                        .wavelyGlass(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 680)
+            .background {
+                #if os(macOS)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.06))
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+                #else
+                ZStack {
+                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
+                    if let palette {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous).fill(palette.primary)
+                    } else {
+                        RoundedRectangle(cornerRadius: 26, style: .continuous).fill(WavelyColors.chrome)
+                    }
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                        .strokeBorder(palette == nil ? WavelyColors.chromeBorder : ink.opacity(0.18), lineWidth: 1)
+                }
+                .shadow(color: palette?.primary.opacity(0.38) ?? .black.opacity(0.18), radius: 18, y: 8)
+                #endif
+            }
+            .task(id: track.id) {
+                await services.loadArtworkIfNeeded(for: track)
+            }
+            .task(id: track.artworkURL) {
+                let url = track.artworkURL
+                guard let url else {
+                    palette = nil
+                    return
+                }
+                let loaded = await ArtworkPaletteLoader.palette(for: url)
+                if music.currentTrack?.artworkURL == url {
+                    palette = loaded
+                }
+            }
+            #if !os(macOS)
+            .sheet(isPresented: $showingNowPlaying) {
+                NowPlayingView(song: track)
+                    .environmentObject(services)
+            }
+            #endif
+        }
+    }
+
+    private func openNowPlaying(_ track: UnifiedTrack) {
+        #if os(macOS)
+        services.nowPlayingTrack = track
+        #else
+        showingNowPlaying = true
+        #endif
+    }
+
+    private var duration: TimeInterval {
+        max(music.playbackDuration, music.currentTrack?.duration ?? 0)
+    }
+}
+
+/// Slim draggable progress line shown in the mini player.
+private struct MiniProgressBar: View {
+    @EnvironmentObject var services: AppServices
+
+    private var music: AppleMusicService { services.appleMusic }
+
+    private var duration: TimeInterval {
+        max(music.playbackDuration, music.currentTrack?.duration ?? 0)
+    }
+
+    var body: some View {
+        PlaybackProgressSlider(
+            time: music.playbackTime,
+            duration: duration,
+            isPlaying: music.isPlaying,
+            trackHeight: 3,
+            restThumbSize: CGSize(width: 8, height: 8),
+            activeThumbSize: CGSize(width: 20, height: 14),
+            visualHeight: 12,
+            onSeek: { fraction in
+                music.seek(to: fraction * duration)
+            }
+        )
+    }
+}

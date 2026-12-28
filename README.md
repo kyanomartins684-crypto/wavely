@@ -1,0 +1,58 @@
+# Wavely
+
+**What it is:** A music player for Mac, iPhone and iPad that plays Apple Music and your own audio, with a liquid‑glass Apple Music‑style interface.
+
+## Features
+
+- Home screen with album‑art‑tinted background
+- Library view (playlists, favourites, recently played)
+- Search
+- Mini player at the bottom
+- Now Playing screen
+- Favourite star synced to Music app
+- .movpkg playback (user‑provided files)
+- Light and dark mode
+- Album‑art tinted sidebar/background
+
+## Requirements
+
+- macOS 15 or later on Mac
+- iOS 18 or later on iPhone and iPad
+- Apple Music app for Apple Music features
+
+## Download
+
+Get the latest release from the **Releases** page.
+
+## Build
+
+### Mac app
+
+```bash
+xcodebuild build -project Wavely.xcodeproj -target WavelymacOS -sdk macosx26.2 -configuration Release CODE_SIGNING_ALLOWED=NO
+```
+
+### iPhone / iPad app
+
+```bash
+xcodebuild build -project Wavely.xcodeproj -target Wavely -sdk iphoneos26.2 -configuration Release CODE_SIGNING_ALLOWED=NO
+```
+
+### Install on Mac
+
+1. Open `~/Desktop/Wavely.app` (or the built `.app` from the Release zip).
+2. Right‑click → **Open** the first time (macOS requires this for apps not from the App Store).
+
+## Troubleshooting & FAQ
+
+- **Apple Music .movpkg files:** Files from Apple Music are encrypted and will not play outside the Music app.
+- If the app won’t launch, run `codesign --force --deep --sign - Wavely.app` and then right‑click → Open.
+
+## Credits
+
+- Built with SwiftUI
+- Inspired by Apple Music’s liquid‑glass design
+
+## Changelog
+
+- **1.0.0** – Initial release: Home, Library, Search, mini player, Now Playing, favourites, .movpkg playback, light/dark, album‑art tint.

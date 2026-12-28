@@ -1,0 +1,470 @@
+import SwiftUI
+
+struct HomeView: View {
+    var showsTitle: Bool = true
+    @EnvironmentObject var services: AppServices
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("wavelyAppearance") private var appearance = "system"
+    @State private var infoTrack: UnifiedTrack?
+    @State private var infoAlbum: LibraryAlbum?
+    @State private var showMovpkgImporter = false
+
+    private var music: AppleMusicService { services.appleMusic }
+
+    private var recent: [UnifiedTrack] {
+        Array(music.recentTracks.prefix(10))
+    }
+
+    private var newestAlbums: [LibraryAlbum] {
+        music.libraryAlbums
+            .sorted { ($0.releaseDate ?? .distantPast) > ($1.releaseDate ?? .distantPast) }
+    }
+
+    private var newestTracks: [UnifiedTrack] {
+        music.unifiedSongs
+            .sorted { ($0.releaseDate ?? .distantPast) > ($1.releaseDate ?? .distantPast) }
+    }
+
+    private var albums: [LibraryAlbum] { music.libraryAlbums }
+    private var artists: [LibraryArtist] { music.libraryArtists }
+    private var playlists: [LibraryPlaylist] { music.libraryPlaylists }
+    private var songs: [UnifiedTrack] { music.unifiedSongs }
+
+    private var topSongs: [UnifiedTrack] {
+        recent.isEmpty ? Array(songs.prefix(8)) : Array(recent.prefix(8))
+    }
+
+    private var heroTrack: UnifiedTrack? {
+        music.currentTrack ?? recent.first ?? songs.first
+    }
+
+    private var heroAlbum: LibraryAlbum? {
+        guard heroTrack == nil else { return nil }
+        return newestAlbums.first ?? albums.first
+    }
+
+    private var heroArtworkURL: URL? {
+        heroTrack?.artworkURL ?? heroAlbum?.artworkURL
+    }
+
+    private var heroTitle: String {
+        heroTrack?.title ?? heroAlbum?.title ?? "Wavely"
+    }
+
+    private var heroSubtitle: String {
+        heroTrack?.artistName ?? heroAlbum?.artist ?? ""
+    }
+
+    private var heroMeta: String? {
+        if let track = heroTrack {
+            var parts: [String] = []
+            if !track.albumTitle.isEmpty { parts.append(track.albumTitle) }
+            parts.append(track.qualityInfo.detailLabel)
+            return parts.joined(separator: " • ")
+        }
+        if let album = heroAlbum {
+            var parts: [String] = ["Album"]
+            if let year = album.releaseYear { parts.append(year) }
+            if let count = album.trackCount { parts.append("\(count) tracks") }
+            return parts.joined(separator: " • ")
+        }
+        return nil
+    }
+
+    private var hasContent: Bool {
+        music.isConnected && music.hasSynced
+    }
+
+    private var localSongs: [UnifiedTrack] {
+        services.localMusic.tracks
+    }
+
+    var body: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 0) {
+                heroSection
+                lightPanel
+            }
+        }
+        .background(WavelyColors.canvas.ignoresSafeArea())
+        .ignoresSafeArea(edges: .top)
+        .modifier(MovpkgImporterModifier(isPresented: $showMovpkgImporter))
+        .sheet(item: $infoTrack) { track in
+            NowPlayingView(song: track)
+                .environmentObject(services)
+        }
+        .sheet(item: $infoAlbum) { album in
+            AlbumPage(album: album)
+                .environmentObject(services)
+        }
+    }
+
+    // MARK: - Hero
+
+    private var heroSection: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if showsTitle {
+                    titleHeader
+                }
+                Spacer()
+                GlassCircleButton(
+                    icon: colorScheme == .dark ? "sun.max.fill" : "moon.fill",
+                    size: 40
+                ) {
+                    appearance = colorScheme == .dark ? "light" : "dark"
+                }
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 20)
+            .padding(.top, 62)
+            .padding(.bottom, 22)
+
+            if !music.isConnected {
+                ConnectStateView()
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 40)
+            } else if !music.hasSynced {
+                syncState
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 40)
+            } else {
+                heroContent
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 34)
+        .background(
+            HeroBackground(artworkURL: hasContent ? heroArtworkURL : nil)
+                .ignoresSafeArea(edges: .top)
+        )
+    }
+
+    @ViewBuilder private var titleHeader: some View {
+        #if os(macOS)
+        if #available(macOS 26.0, *) {
+            HStack(spacing: 8) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 20, weight: .heavy))
+                Text("Wavely")
+                    .font(.wavely(24))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .wavelyGlass(Capsule(), interactive: false)
+        } else {
+            plainTitleHeader
+        }
+        #else
+        plainTitleHeader
+        #endif
+    }
+
+    private var plainTitleHeader: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform")
+                .font(.system(size: 20, weight: .heavy))
+            Text("Wavely")
+                .font(.wavely(24))
+        }
+    }
+
+    private var syncState: some View {
+        VStack(spacing: 14) {
+            if music.isSyncing {
+                ProgressView()
+                    .tint(WavelyColors.accent)
+                Text("Syncing your Apple Music library…")
+                    .font(.wavely(16))
+                    .foregroundColor(.white)
+            } else {
+                Image(systemName: "music.note.list")
+                    .font(.system(size: 40, weight: .heavy))
+                    .foregroundColor(.white)
+                Text("No library data yet")
+                    .font(.wavely(24))
+                    .foregroundColor(.white)
+                Text(music.statusMessage ?? "Your Apple Music library is empty.")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(.white.opacity(0.8))
+                    .multilineTextAlignment(.center)
+                PlayPillButton(title: "Sync Library", icon: "arrow.triangle.2.circlepath") {
+                    Task { await music.syncUserLibrary() }
+                }
+                .padding(.top, 6)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(26)
+        .background(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color.white.opacity(0.14))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                )
+        )
+    }
+
+    private var heroContent: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 14) {
+                ArtworkView(url: heroArtworkURL, size: CGSize(width: 250, height: 250), cornerRadius: 28)
+                    .shadow(color: .black.opacity(0.35), radius: 26, y: 14)
+
+                VStack(spacing: 4) {
+                    Text(heroTitle)
+                        .font(.wavely(30))
+                        .foregroundColor(.white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                    Text(heroSubtitle)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.88))
+                        .lineLimit(1)
+                    if let heroMeta {
+                        Text(heroMeta)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 12)
+
+                HStack(spacing: 22) {
+                    GlassCircleButton(icon: "shuffle") { shuffleHero() }
+                    PlayPillButton { playHero() }
+                    GlassCircleButton(icon: "info") { openHeroInfo() }
+                }
+                .padding(.top, 8)
+            }
+            .padding(.horizontal, 20)
+
+            if !topSongs.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Top Songs")
+                        .font(.wavely(20))
+                        .foregroundColor(.white)
+                        .padding(.bottom, 2)
+                    ForEach(Array(topSongs.enumerated()), id: \.element.id) { index, track in
+                        HeroSongRow(
+                            index: index + 1,
+                            track: track,
+                            isCurrent: music.currentTrack?.id == track.id
+                        )
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 28)
+            }
+        }
+    }
+
+    // MARK: - Light panel
+
+    private var lightPanel: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            #if !os(watchOS)
+            movpkgSection
+            #endif
+
+            favoritesSection
+
+            if !localSongs.isEmpty {
+                section("Your Music") {
+                    VStack(spacing: 6) {
+                        ForEach(localSongs) { track in
+                            SongRow(track: track)
+                            if track.id != localSongs.last?.id {
+                                Divider().overlay(WavelyColors.hairline)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+
+            if !newestAlbums.isEmpty {
+                section("New Releases") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(Array(newestAlbums.prefix(8))) { album in
+                                FeaturedCard(album: album)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
+
+            if !newestTracks.isEmpty {
+                section("Recently Released") {
+                    VStack(spacing: 6) {
+                        ForEach(Array(newestTracks.prefix(8))) { track in
+                            SongRow(track: track)
+                            if track.id != newestTracks.prefix(8).last?.id {
+                                Divider().overlay(WavelyColors.hairline)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+
+            if !albums.isEmpty {
+                section("Albums") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(Array(albums.prefix(12))) { album in
+                                AlbumCard(album: album)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
+
+            if !artists.isEmpty {
+                section("Artists") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(Array(artists.prefix(12))) { artist in
+                                ArtistCard(artist: artist)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
+
+            if !playlists.isEmpty {
+                section("Playlists") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(Array(playlists.prefix(12))) { playlist in
+                                PlaylistCard(playlist: playlist)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                    }
+                }
+            }
+
+            if !songs.isEmpty {
+                section("Songs") {
+                    VStack(spacing: 6) {
+                        ForEach(Array(songs.prefix(12))) { track in
+                            SongRow(track: track)
+                            if track.id != songs.prefix(12).last?.id {
+                                Divider().overlay(WavelyColors.hairline)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+            }
+        }
+        .padding(.top, 28)
+        .padding(.bottom, WavelyLayout.bottomInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
+                .fill(WavelyColors.canvas)
+        )
+        .padding(.top, -26)
+    }
+
+    #if !os(watchOS)
+    private var movpkgSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Play .movpkg")
+                .font(.wavely(22))
+                .foregroundColor(WavelyColors.ink)
+            HStack(spacing: 12) {
+                Text("Choose an unencrypted HLS .movpkg package from this device.")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(WavelyColors.inkSecondary)
+                Spacer(minLength: 8)
+                MovpkgImportButton { showMovpkgImporter = true }
+            }
+            if services.localMusic.isImporting {
+                HStack(spacing: 8) {
+                    ProgressView().tint(WavelyColors.accent)
+                    Text("Importing media…")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(WavelyColors.inkSecondary)
+                }
+            }
+            if let error = services.localMusic.lastImportError {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text(error)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.red)
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+    #endif
+
+    private var favoritesSection: some View {
+        section("Favorites") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    PlaylistCard(playlist: services.favoritesPlaylist)
+                    ForEach(Array(services.favoriteTracks.prefix(8))) { track in
+                        TrackCard(track: track, queue: services.favoriteTracks)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.wavely(22))
+                .foregroundColor(WavelyColors.ink)
+                .padding(.horizontal, 20)
+            content()
+        }
+    }
+
+    // MARK: - Actions
+
+    private func playHero() {
+        if let track = heroTrack {
+            let queue = [track] + recent.filter { $0.id != track.id }
+            Task { try? await music.playQueue(queue) }
+        } else if let album = heroAlbum {
+            let tracks = music.tracks(forAlbum: album)
+            guard !tracks.isEmpty else { return }
+            Task { try? await music.playQueue(tracks) }
+        }
+    }
+
+    private func shuffleHero() {
+        var pool = recent.isEmpty ? songs : recent
+        if pool.isEmpty, let album = heroAlbum {
+            pool = music.tracks(forAlbum: album)
+        }
+        guard !pool.isEmpty else { return }
+        Task { try? await music.playQueue(pool.shuffled()) }
+    }
+
+    private func openHeroInfo() {
+        if let track = heroTrack {
+            #if os(macOS)
+            services.nowPlayingTrack = track
+            #else
+            infoTrack = track
+            #endif
+        } else if let album = heroAlbum {
+            infoAlbum = album
+        }
+    }
+
+}

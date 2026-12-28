@@ -1,0 +1,54 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.Spotlight-V100
+.Trashes
+
+# Xcode
+build/
+DerivedData/
+*.xcworkspace
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift
+.build/
+*.swiftmodule
+
+# App bundles
+*.app
+*.app.zip
+
+# Secrets and personal files
+.env
+.env.local
+*.key
+*.pem
+*.p12
+*.mobileprovision
+
+# Screenshots and personal media
+*.png
+*.jpg
+*.jpeg
+*.mov
+*.mp4
+
+# Misc
+node_modules/
+__pycache__/
+*.log
