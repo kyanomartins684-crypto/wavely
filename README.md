@@ -48,10 +48,28 @@ xcodebuild build -project Wavely.xcodeproj -target Wavely -sdk iphoneos26.2 -con
 - **Apple Music .movpkg files:** Files from Apple Music are encrypted and will not play outside the Music app.
 - If the app won’t launch, run `codesign --force --deep --sign - Wavely.app` and then right‑click → Open.
 
+## Testing
+
+Run the unit tests that do not need a device:
+
+```bash
+xcodebuild test -project Wavely.xcodeproj -scheme WavelymacOS -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+```
+
+Every push is checked by GitHub Actions: it builds the Mac app, builds the iPhone/iPad app, and runs the unit tests.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Issues labeled `good first issue` are small tasks that are good for a first pull request.
+
 ## Credits
 
 - Built with SwiftUI
 - Inspired by Apple Music’s liquid‑glass design
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ## Changelog
 

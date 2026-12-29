@@ -1,0 +1,54 @@
+name: Bug report
+description: Report a problem with Wavely.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for helping make Wavely better. Fill in as much as you can."
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Wavely
+        2. Play a song
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Mac
+        - iPhone
+        - iPad
+        - Apple Watch
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: App and OS version
+      placeholder: "Wavely 1.0.0, macOS 15.3"
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, logs or other details
+      description: Add anything else that helps us understand the problem.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
