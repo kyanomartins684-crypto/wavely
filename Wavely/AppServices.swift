@@ -12,6 +12,9 @@ enum WavelyRuntime {
         return false
         #endif
     }()
+
+    /// True when Xcode launches the app as a host for the unit tests.
+    static let isRunningTests: Bool = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 }
 
 final class AppServices: ObservableObject {
@@ -60,15 +63,9 @@ final class AppServices: ObservableObject {
     }
 
     func toggleFavorite(_ track: UnifiedTrack) {
-        var updated = favoriteTrackIDs
-        let nowFavorite: Bool
-        if updated.contains(track.id) {
-            updated.removeAll { $0 == track.id }
-            nowFavorite = false
-        } else {
-            updated.insert(track.id, at: 0)
-            nowFavorite = true
-        }
+        let result = FavoritesLogic.toggled(ids: favoriteTrackIDs, trackID: track.id)
+        let updated = result.ids
+        let nowFavorite = result.isFavorite
         favoriteTrackIDs = updated
         UserDefaults.standard.set(updated, forKey: "wavely.favoriteTracks")
 
@@ -84,12 +81,7 @@ final class AppServices: ObservableObject {
 
     /// All starred songs, newest favorite first. Includes Apple Music and local songs.
     var favoriteTracks: [UnifiedTrack] {
-        let all = appleMusic.unifiedSongs + localMusic.tracks
-        var lookup: [String: UnifiedTrack] = [:]
-        for track in all where lookup[track.id] == nil {
-            lookup[track.id] = track
-        }
-        return favoriteTrackIDs.compactMap { lookup[$0] }
+        FavoritesLogic.orderedTracks(ids: favoriteTrackIDs, tracks: appleMusic.unifiedSongs + localMusic.tracks)
     }
 
     /// The Favorites playlist shown in Library and Home.
@@ -105,17 +97,7 @@ final class AppServices: ObservableObject {
 
     /// Reads favorite stars from the Music app sync and keeps them in the Favorites playlist.
     func mergeMusicAppFavorites(_ persistentIDs: [String]) {
-        let musicIDs = persistentIDs.map { "ma-" + $0 }
-        let musicSet = Set(musicIDs)
-        var updated = favoriteTrackIDs.filter { id in
-            if id.hasPrefix("ma-") {
-                return musicSet.contains(id)
-            }
-            return true
-        }
-        for id in musicIDs where !updated.contains(id) {
-            updated.append(id)
-        }
+        let updated = FavoritesLogic.merged(ids: favoriteTrackIDs, musicAppPersistentIDs: persistentIDs)
         if updated != favoriteTrackIDs {
             favoriteTrackIDs = updated
             UserDefaults.standard.set(updated, forKey: "wavely.favoriteTracks")
@@ -333,6 +315,10 @@ final class AppleMusicService: ObservableObject {
     // MARK: - Bootstrap and authorization
 
     func bootstrap() async {
+        // The unit tests use the app as a host. Do not start the Music app
+        // polling or Apple events there, because they can block the test host
+        // from exiting.
+        if WavelyRuntime.isRunningTests { return }
         await refreshAuthorization()
         if authorizationStatus == .authorized, !isSimulator {
             await syncUserLibrary()

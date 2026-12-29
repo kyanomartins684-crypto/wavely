@@ -93,6 +93,21 @@ targets:
         DEVELOPMENT_TEAM: ""
         TARGETED_DEVICE_FAMILY: "2"
 
+  WavelyTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: WavelyTests
+    dependencies:
+      - target: WavelymacOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.midnightglasser.music.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+
 schemes:
   Wavely:
     build:
@@ -104,6 +119,24 @@ schemes:
       config: Debug
     test:
       config: Debug
+    profile:
+      config: Release
+    archive:
+      config: Release
+    analyze:
+      config: Debug
+
+  WavelymacOS:
+    build:
+      targets:
+        WavelymacOS: all
+        WavelyTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - WavelyTests
     profile:
       config: Release
     archive:
