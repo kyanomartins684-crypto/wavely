@@ -75,6 +75,12 @@ enum WavelyColors {
         #endif
         return systemAccent.opacity(0.72)
     }()
+
+    /// Warm tan / caramel used for the selected macOS sidebar row.
+    static let sidebarSelection: Color = adaptive(
+        light: (0.502, 0.427, 0.361, 1),
+        dark: (0.502, 0.427, 0.361, 1)
+    )
 }
 
 enum WavelyLayout {

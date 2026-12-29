@@ -73,4 +73,5 @@ MIT. See [LICENSE](LICENSE).
 
 ## Changelog
 
+- **1.1.0** – macOS look refresh: rounded window chrome, dark glass sidebar card with traffic lights and sidebar toggle, tan caramel selected row, single blurred album backdrop across both columns, centered white-rimmed hero with large title/artist/Apple Music line, shuffle + white Play pill + info controls, "Top Songs" heading, and a floating translucent bottom player bar with controls, small artwork, title stack, progress line, star and ellipsis.
 - **1.0.0** – Initial release: Home, Library, Search, mini player, Now Playing, favourites, .movpkg playback, light/dark, album‑art tint.

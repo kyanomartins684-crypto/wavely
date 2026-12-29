@@ -60,13 +60,13 @@ struct HomeView: View {
             var parts: [String] = []
             if !track.albumTitle.isEmpty { parts.append(track.albumTitle) }
             parts.append(track.qualityInfo.detailLabel)
-            return parts.joined(separator: " • ")
+            return parts.joined(separator: " · ")
         }
         if let album = heroAlbum {
             var parts: [String] = ["Album"]
             if let year = album.releaseYear { parts.append(year) }
             if let count = album.trackCount { parts.append("\(count) tracks") }
-            return parts.joined(separator: " • ")
+            return parts.joined(separator: " · ")
         }
         return nil
     }
@@ -103,37 +103,37 @@ struct HomeView: View {
 
     private var heroSection: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                if showsTitle {
+            if showsTitle {
+                HStack(spacing: 8) {
                     titleHeader
+                    Spacer()
+                    GlassCircleButton(
+                        icon: colorScheme == .dark ? "sun.max.fill" : "moon.fill",
+                        size: 40
+                    ) {
+                        appearance = colorScheme == .dark ? "light" : "dark"
+                    }
                 }
-                Spacer()
-                GlassCircleButton(
-                    icon: colorScheme == .dark ? "sun.max.fill" : "moon.fill",
-                    size: 40
-                ) {
-                    appearance = colorScheme == .dark ? "light" : "dark"
-                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .padding(.bottom, 16)
             }
-            .foregroundColor(.white)
-            .padding(.horizontal, 20)
-            .padding(.top, 62)
-            .padding(.bottom, 22)
 
             if !music.isConnected {
                 ConnectStateView()
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 30)
             } else if !music.hasSynced {
                 syncState
                     .padding(.horizontal, 20)
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 30)
             } else {
                 heroContent
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 34)
+        .padding(.bottom, 24)
         .background(
             HeroBackground(artworkURL: hasContent ? heroArtworkURL : nil)
                 .ignoresSafeArea(edges: .top)
@@ -141,26 +141,6 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var titleHeader: some View {
-        #if os(macOS)
-        if #available(macOS 26.0, *) {
-            HStack(spacing: 8) {
-                Image(systemName: "waveform")
-                    .font(.system(size: 20, weight: .heavy))
-                Text("Wavely")
-                    .font(.wavely(24))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .wavelyGlass(Capsule(), interactive: false)
-        } else {
-            plainTitleHeader
-        }
-        #else
-        plainTitleHeader
-        #endif
-    }
-
-    private var plainTitleHeader: some View {
         HStack(spacing: 8) {
             Image(systemName: "waveform")
                 .font(.system(size: 20, weight: .heavy))
@@ -207,44 +187,97 @@ struct HomeView: View {
     }
 
     private var heroContent: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 14) {
-                ArtworkView(url: heroArtworkURL, size: CGSize(width: 250, height: 250), cornerRadius: 28)
+        VStack(spacing: 16) {
+            VStack(spacing: 12) {
+                // Square album artwork with a thin white rim.
+                ArtworkView(url: heroArtworkURL, size: CGSize(width: 246, height: 246), cornerRadius: 16)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(.white.opacity(0.9), lineWidth: 1.25)
+                    )
                     .shadow(color: .black.opacity(0.35), radius: 26, y: 14)
 
                 VStack(spacing: 4) {
                     Text(heroTitle)
-                        .font(.wavely(30))
+                        .font(.wavely(40))
                         .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
                     Text(heroSubtitle)
                         .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.88))
+                        .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
                         .lineLimit(1)
                     if let heroMeta {
                         Text(heroMeta)
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.65))
+                            .foregroundColor(.white.opacity(0.66))
                             .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, 12)
 
-                HStack(spacing: 22) {
-                    GlassCircleButton(icon: "shuffle") { shuffleHero() }
-                    PlayPillButton { playHero() }
-                    GlassCircleButton(icon: "info") { openHeroInfo() }
+                // Control row: shuffle, white play pill, info.
+                HStack(spacing: 16) {
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Circle()
+                                .fill(.regularMaterial)
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                        )
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
+                        .overlay {
+                            Image(systemName: "shuffle")
+                                .font(.system(size: 18, weight: .heavy))
+                                .foregroundColor(.white)
+                        }
+                        .onTapGesture { shuffleHero() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Shuffle")
+
+                    PlayPillButton(title: "Play", icon: "play.fill") { playHero() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Play")
+                        .onTapGesture { playHero() }
+
+                    Circle()
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            Circle()
+                                .fill(.regularMaterial)
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                        )
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
+                        .overlay {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 18, weight: .heavy))
+                                .foregroundColor(.white)
+                        }
+                        .onTapGesture { openHeroInfo() }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Info")
                 }
-                .padding(.top, 8)
+                .padding(.top, 6)
             }
             .padding(.horizontal, 20)
 
+            // "Top Songs" heading.
             if !topSongs.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Top Songs")
-                        .font(.wavely(20))
+                        .font(.wavely(22))
                         .foregroundColor(.white)
+                        .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
                         .padding(.bottom, 2)
                     ForEach(Array(topSongs.enumerated()), id: \.element.id) { index, track in
                         HeroSongRow(
@@ -255,7 +288,7 @@ struct HomeView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 28)
+                .padding(.top, 8)
             }
         }
     }

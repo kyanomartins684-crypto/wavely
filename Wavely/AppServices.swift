@@ -25,6 +25,8 @@ final class AppServices: ObservableObject {
     @Published var nowPlayingTrack: UnifiedTrack?
     /// Track IDs in favorite order, newest first.
     @Published var favoriteTrackIDs: [String] = []
+    /// Sidebar selection kept on the Mac root so the toggle button can switch tabs.
+    @Published var sidebarSelection: WavelyTab = .home
 
     private var cancellables = Set<AnyCancellable>()
 

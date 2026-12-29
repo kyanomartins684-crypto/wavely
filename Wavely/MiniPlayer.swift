@@ -124,9 +124,9 @@ struct MiniPlayer: View {
             .background {
                 #if os(macOS)
                 ZStack {
-                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.white.opacity(0.06))
-                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.ultraThinMaterial)
+                    RoundedRectangle(cornerRadius: 28, style: .continuous).fill(.regularMaterial)
+                    RoundedRectangle(cornerRadius: 28, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.20), lineWidth: 1)
                 }
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
