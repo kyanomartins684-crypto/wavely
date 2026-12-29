@@ -180,7 +180,7 @@ struct MiniPlayer: View {
     }
 }
 
-/// Slim draggable progress line shown in the mini player.
+/// Thin non-knob progress line shown in the mini player.
 private struct MiniProgressBar: View {
     @EnvironmentObject var services: AppServices
 
@@ -190,18 +190,40 @@ private struct MiniProgressBar: View {
         max(music.playbackDuration, music.currentTrack?.duration ?? 0)
     }
 
+    @State private var dragFraction: Double?
+
+    private var fraction: Double {
+        if let dragFraction { return dragFraction }
+        guard duration > 0 else { return 0 }
+        return min(max(music.playbackTime / duration, 0), 1)
+    }
+
     var body: some View {
-        PlaybackProgressSlider(
-            time: music.playbackTime,
-            duration: duration,
-            isPlaying: music.isPlaying,
-            trackHeight: 3,
-            restThumbSize: CGSize(width: 8, height: 8),
-            activeThumbSize: CGSize(width: 20, height: 14),
-            visualHeight: 12,
-            onSeek: { fraction in
-                music.seek(to: fraction * duration)
+        GeometryReader { geometry in
+            let width = max(geometry.size.width, 1)
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(0.25))
+                    .frame(height: 3)
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(0.85))
+                    .frame(width: max(3, width * CGFloat(fraction)), height: 3)
             }
-        )
+            .frame(height: 3)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let f = min(max(value.location.x / width, 0), 1)
+                        dragFraction = f
+                    }
+                    .onEnded { value in
+                        let f = min(max(value.location.x / width, 0), 1)
+                        dragFraction = nil
+                        music.seek(to: f * duration)
+                    }
+            )
+        }
+        .frame(height: 3)
     }
 }

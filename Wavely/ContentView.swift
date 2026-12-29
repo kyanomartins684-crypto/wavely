@@ -126,20 +126,35 @@ struct MacRootView: View {
                         .padding(.top, 14)
                         .padding(.bottom, 8)
 
-                        List(selection: $selection) {
+                        VStack(spacing: 4) {
                             ForEach(WavelyTab.allCases) { tab in
-                                Label {
-                                    Text(tab.rawValue).font(.wavely(14))
-                                } icon: {
-                                    Image(systemName: tab.icon).foregroundColor(WavelyColors.accent)
+                                Button {
+                                    selection = tab
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: tab.icon)
+                                            .font(.system(size: 14, weight: .semibold))
+                                            .foregroundColor(WavelyColors.accent)
+                                            .frame(width: 18)
+                                        Text(tab.rawValue)
+                                            .font(.wavely(14))
+                                            .foregroundColor(WavelyColors.ink)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 8)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(selection == tab ? WavelyColors.accent.opacity(0.22) : Color.clear)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                 }
-                                .tag(tab)
+                                .buttonStyle(.plain)
                             }
                         }
-                        .listStyle(.sidebar)
+                        .padding(.horizontal, 8)
                         .scrollContentBackground(.hidden)
                         .background(.clear)
-                        .tint(WavelyColors.accent)
 
                         AuthorizationBar()
                     }
