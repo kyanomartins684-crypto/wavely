@@ -3,6 +3,9 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject var services: AppServices
     @State private var searchText = ""
+    #if os(macOS)
+    @FocusState private var searchFocused: Bool
+    #endif
 
     private var music: AppleMusicService { services.appleMusic }
     private var results: LibrarySearchResult { music.searchLibrary(term: searchText) }
@@ -18,6 +21,9 @@ struct SearchView: View {
                         .font(.system(size: 15, weight: .heavy))
                         .foregroundColor(WavelyColors.accent)
                     TextField("Songs, albums, artists", text: $searchText)
+                        #if os(macOS)
+                        .focused($searchFocused)
+                        #endif
                         .textFieldStyle(.plain)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(WavelyColors.ink)
@@ -31,6 +37,15 @@ struct SearchView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                #if os(macOS)
+                .background {
+                    Button("Focus search") { searchFocused = true }
+                        .keyboardShortcut("f", modifiers: .command)
+                        .opacity(0)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+                #endif
                 .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .background(
