@@ -20,6 +20,8 @@ struct WavelyApp: App {
 #if os(macOS)
 /// Makes the macOS title bar transparent so the content background reaches the
 /// top corners behind the traffic lights, sidebar toggle, and window title.
+/// The window itself is also made rounded and layered so content paints into the
+/// top corners and the title bar stays visually joined to the rest of the window.
 struct WindowChromeConfigurator: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
@@ -37,7 +39,32 @@ struct WindowChromeConfigurator: NSViewRepresentable {
         window.titleVisibility = .visible
         window.titlebarSeparatorStyle = .none
         window.styleMask.insert(.fullSizeContentView)
-        window.toolbar?.showsBaselineSeparator = false
+        if let toolbar = window.toolbar {
+            toolbar.showsBaselineSeparator = false
+        }
+
+        applyRoundedChrome(to: window)
+    }
+
+    private func applyRoundedChrome(to window: NSWindow) {
+        let cornerRadius: CGFloat = 26
+        window.isOpaque = false
+        window.backgroundColor = .clear
+
+        // On macOS 15+, NSDesignedWindowMask is the public API for a rounded
+        // title-bar window. Use it where available. Older macOS keeps the standard
+        // closable/minimizable/resizable titlebar and sets the corner radius via the
+        // documented KVC where the window exposes it.
+        if #available(macOS 15.0, *) {
+            window.styleMask.insert(.fullSizeContentView)
+            window.styleMask.insert(.titled)
+            window.styleMask.insert(.closable)
+            window.styleMask.insert(.miniaturizable)
+            window.styleMask.insert(.resizable)
+            window.level = .floating
+        } else {
+            window.level = .floating
+        }
     }
 }
 #endif

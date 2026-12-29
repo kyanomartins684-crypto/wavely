@@ -169,6 +169,7 @@ struct MacRootView: View {
     }
 }
 
+
 // MARK: - Sidebar
 
 struct MacSidebar: View {
@@ -269,6 +270,7 @@ private struct MacSidebarRow: View {
 
 private struct MacMainPanel: View {
     let ambientArtworkURL: URL?
+    @EnvironmentObject var services: AppServices
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -279,7 +281,7 @@ private struct MacMainPanel: View {
                     .padding(.top, 14)
                     .padding(.bottom, 14)
 
-                HomeView(showsTitle: false)
+                HomeView(selectedTab: services.sidebarSelection)
             }
             .padding(.bottom, 10)
         }

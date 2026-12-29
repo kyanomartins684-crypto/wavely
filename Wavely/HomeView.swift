@@ -9,6 +9,12 @@ struct HomeView: View {
     @State private var infoAlbum: LibraryAlbum?
     @State private var showMovpkgImporter = false
 
+    init(selectedTab: WavelyTab? = nil) {
+        _selectedTab = State(initialValue: selectedTab ?? .home)
+    }
+
+    @State private var selectedTab: WavelyTab
+
     private var music: AppleMusicService { services.appleMusic }
 
     private var recent: [UnifiedTrack] {
@@ -96,6 +102,9 @@ struct HomeView: View {
         .sheet(item: $infoAlbum) { album in
             AlbumPage(album: album)
                 .environmentObject(services)
+        }
+        .onChange(of: selectedTab) { _, tab in
+            services.sidebarSelection = tab
         }
     }
 
@@ -283,7 +292,8 @@ struct HomeView: View {
                         HeroSongRow(
                             index: index + 1,
                             track: track,
-                            isCurrent: music.currentTrack?.id == track.id
+                            isCurrent: music.currentTrack?.id == track.id,
+                            tab: selectedTab
                         )
                     }
                 }
