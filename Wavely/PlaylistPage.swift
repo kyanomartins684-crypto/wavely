@@ -106,6 +106,9 @@ struct PlaylistPage: View {
                                         services.localPlaylists.remove(trackID: track.id, from: playlist.id)
                                     }
                                 )
+                                #if os(tvOS)
+                                row
+                                #else
                                 if localPlaylist != nil {
                                     row
                                         .onDrag {
@@ -126,6 +129,7 @@ struct PlaylistPage: View {
                                 } else {
                                     row
                                 }
+                                #endif
                             }
                         }
                         .padding(.horizontal, 20)
@@ -189,7 +193,7 @@ private struct PlaylistTrackRow: View {
             .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .contextMenu {
             SongActionButtons(track: track, queue: tracks)
             if let onRemove {

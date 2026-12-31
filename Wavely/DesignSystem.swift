@@ -46,9 +46,12 @@ enum WavelyColors {
     static let chromeBorder = adaptive(light: (1, 1, 1, 0.75), dark: (1, 1, 1, 0.16))
     // Follows the system accent color: the Mac accent color in System Settings,
     // and the system tint color on iPhone, iPad and Apple Watch.
+    // Apple TV has no accent color, so the Apple TV app uses system blue.
     private static let systemAccent: Color = {
         #if os(macOS)
         return Color(nsColor: .controlAccentColor)
+        #elseif os(tvOS)
+        return Color(red: 0.04, green: 0.52, blue: 1.0)
         #elseif canImport(UIKit)
         return Color(uiColor: .tintColor)
         #else
@@ -86,6 +89,8 @@ enum WavelyColors {
 enum WavelyLayout {
     #if os(watchOS)
     static let bottomInset: CGFloat = 48
+    #elseif os(tvOS)
+    static let bottomInset: CGFloat = 36
     #elseif os(macOS)
     static let bottomInset: CGFloat = 32
     #else
@@ -251,10 +256,26 @@ struct PlaybackProgressSlider: View {
                     if isEnabled {
                         // Invisible generous hit area; it floats outside the slim bar
                         // so the mini player layout does not grow.
+                        #if os(tvOS)
+                        // On Apple TV, focus the bar and seek with the remote left and right.
+                        Color.clear
+                            .frame(width: width, height: max(hitHeight, height))
+                            .contentShape(Rectangle())
+                            .focusable()
+                            .onMoveCommand { direction in
+                                guard duration > 0 else { return }
+                                switch direction {
+                                case .left: onSeek(max(0, (time - 10) / duration))
+                                case .right: onSeek(min(1, (time + 10) / duration))
+                                default: break
+                                }
+                            }
+                        #else
                         Color.clear
                             .frame(width: width, height: max(hitHeight, height))
                             .contentShape(Rectangle())
                             .highPriorityGesture(scrubGesture(width: width))
+                        #endif
                     }
                 }
             }
@@ -408,6 +429,7 @@ struct PlaybackProgressSlider: View {
         return min(max(width * CGFloat(fraction), half), max(half, width - half))
     }
 
+    #if !os(tvOS)
     private func scrubGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -446,6 +468,7 @@ struct PlaybackProgressSlider: View {
             }
         }
     }
+    #endif
 }
 
 /// Native slider press feedback on iOS, iPadOS and macOS 26+.
@@ -453,15 +476,51 @@ private struct SliderPressFeedback: ViewModifier {
     let trigger: Int
 
     func body(content: Content) -> some View {
+        #if os(tvOS)
+        content
+        #else
         if #available(iOS 26.0, macOS 26.0, watchOS 26.0, *) {
             content.sensoryFeedback(.press(.slider), trigger: trigger)
         } else {
             content
         }
+        #endif
     }
 }
 
 // MARK: - Buttons
+
+/// On Apple TV the plain button style paints a white block over white labels.
+/// This style keeps the label readable and shows focus with a small lift and glow.
+struct WavelyTVFocusButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        WavelyTVFocusButtonBody(configuration: configuration)
+    }
+
+    struct WavelyTVFocusButtonBody: View {
+        let configuration: Configuration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            configuration.label
+                .scaleEffect(isFocused ? 1.05 : 1)
+                .shadow(color: isFocused ? Color.white.opacity(0.85) : .clear, radius: isFocused ? 14 : 0)
+                .animation(.easeOut(duration: 0.12), value: isFocused)
+        }
+    }
+}
+
+extension View {
+    /// The plain button style on iPhone, iPad and Mac; a focus-aware style on Apple TV.
+    @ViewBuilder
+    func wavelyButton() -> some View {
+        #if os(tvOS)
+        buttonStyle(WavelyTVFocusButtonStyle())
+        #else
+        buttonStyle(.plain)
+        #endif
+    }
+}
 
 struct GlassCircleButton: View {
     let icon: String
@@ -478,7 +537,7 @@ struct GlassCircleButton: View {
                 .wavelyGlass(Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
     }
 }
 
@@ -504,7 +563,7 @@ struct PlayPillButton: View {
             .background(Capsule(style: .continuous).fill(fill))
             .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
     }
 }
 
@@ -537,7 +596,7 @@ struct FloatingTabBar: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
             }
         }
         .padding(.horizontal, 8)
@@ -604,6 +663,6 @@ struct ChipButton: View {
                         .shadow(color: .black.opacity(isSelected ? 0.14 : 0.06), radius: 8, y: 3)
                 }
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
     }
 }

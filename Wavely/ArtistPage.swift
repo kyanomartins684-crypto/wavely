@@ -117,7 +117,7 @@ struct HeroAlbumCard: View {
             .frame(width: 140, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .sheet(isPresented: $showingAlbum) {
             AlbumPage(album: album)
                 .environmentObject(services)

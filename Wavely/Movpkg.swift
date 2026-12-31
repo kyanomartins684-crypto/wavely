@@ -457,7 +457,7 @@ struct MovpkgImportButton: View {
                     )
             )
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
     }
 }
 
@@ -467,7 +467,7 @@ struct MovpkgImporterModifier: ViewModifier {
     @Binding var isPresented: Bool
 
     func body(content: Content) -> some View {
-        #if os(watchOS)
+        #if os(watchOS) || os(tvOS)
         content
         #else
         content.fileImporter(

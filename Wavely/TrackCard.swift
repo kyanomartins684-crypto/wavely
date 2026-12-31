@@ -40,7 +40,7 @@ struct TrackCard: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .task(id: track.id) {
             await services.loadArtworkIfNeeded(for: track)
         }

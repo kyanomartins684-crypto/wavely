@@ -30,7 +30,7 @@ struct PlaylistCard: View {
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .sheet(isPresented: $showingPlaylist) {
             PlaylistPage(playlist: playlist)
                 .environmentObject(services)

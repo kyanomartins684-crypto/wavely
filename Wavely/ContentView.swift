@@ -11,6 +11,8 @@ struct ContentView: View {
         MacRootView()
         #elseif os(watchOS)
         WatchRootView()
+        #elseif os(tvOS)
+        TVRootView()
         #else
         PhoneRootView()
         #endif
@@ -75,7 +77,7 @@ private struct MusicAppStatusPill: View {
                             .padding(.vertical, 6)
                             .background(Capsule(style: .continuous).fill(WavelyColors.accent))
                     }
-                    .buttonStyle(.plain)
+                    .wavelyButton()
                     .accessibilityLabel("Try again to connect to the Music app")
                 }
                 .padding(.horizontal, 14)
@@ -117,7 +119,7 @@ private struct MacWindowHeader: View {
                     .foregroundColor(.white)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Toggle sidebar")
         }
         .padding(.horizontal, 14)
@@ -326,7 +328,7 @@ struct MacSidebar: View {
                                 .frame(width: 24, height: 24)
                                 .background(Circle().fill(.white.opacity(0.14)))
                         }
-                        .buttonStyle(.plain)
+                        .wavelyButton()
                         .help("New Playlist")
                         .accessibilityLabel("New Playlist")
                     }
@@ -486,7 +488,7 @@ private struct MacSidebarRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .onHover { hovering = $0 }
         .accessibilityLabel(title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -682,7 +684,7 @@ private struct MacFloatingPlayerBar: View {
                     .frame(width: 32, height: 32)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Previous song")
 
             Button {
@@ -694,7 +696,7 @@ private struct MacFloatingPlayerBar: View {
                     .frame(width: 36, height: 36)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel(music.isPlaying ? "Pause" : "Play")
 
             Button {
@@ -706,7 +708,7 @@ private struct MacFloatingPlayerBar: View {
                     .frame(width: 32, height: 32)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Next song")
 
             // Small square album thumbnail. Opens Now Playing.
@@ -715,7 +717,7 @@ private struct MacFloatingPlayerBar: View {
             } label: {
                 ArtworkView(url: track.artworkURL, size: CGSize(width: 36, height: 36), cornerRadius: 6)
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Open Now Playing")
 
             // Title / artist / progress stack.
@@ -730,7 +732,7 @@ private struct MacFloatingPlayerBar: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
 
                 Text(track.artistName)
                     .font(.system(size: 12, weight: .medium))
@@ -769,7 +771,7 @@ private struct MacFloatingPlayerBar: View {
                         .frame(width: 28, height: 28)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel(services.shuffleEnabled ? "Shuffle on" : "Shuffle off")
 
                 // Repeat: off, all and one.
@@ -782,7 +784,7 @@ private struct MacFloatingPlayerBar: View {
                         .frame(width: 28, height: 28)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel(services.repeatMode.label)
             }
 
@@ -795,7 +797,7 @@ private struct MacFloatingPlayerBar: View {
                     .foregroundColor(services.isFavorite(track) ? .yellow : .white)
                     .frame(width: 26, height: 26)
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel(services.isFavorite(track) ? "Remove from Favorites" : "Add to Favorites")
 
             if showsExtraControls {
@@ -985,6 +987,93 @@ struct WatchRootView: View {
         }
         .tint(WavelyColors.accent)
         .background(WavelyColors.canvas.ignoresSafeArea())
+    }
+}
+#endif
+
+#if os(tvOS)
+/// Apple TV root: a large-screen layout with a top tab bar, the tab content,
+/// and the player bar at the bottom. Focus moves between controls with the remote.
+struct TVRootView: View {
+    @EnvironmentObject var services: AppServices
+    @State private var tab: WavelyTab = .home
+    @State private var showingNowPlaying = false
+
+    var body: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                tvHeader
+
+                Group {
+                    if let playlist = services.selectedPlaylist {
+                        PlaylistPage(playlist: playlist)
+                            .onExitCommand { services.selectedPlaylist = nil }
+                    } else {
+                        switch tab {
+                        case .home: HomeView(showsTitle: false)
+                        case .library: LibraryView()
+                        case .search: SearchView()
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if services.appleMusic.currentTrack != nil {
+                    MiniPlayer()
+                        .padding(.horizontal, 60)
+                        .padding(.bottom, 30)
+                }
+            }
+        }
+        .background(WavelyColors.canvas.ignoresSafeArea())
+        .sheet(item: $services.infoTrack) { track in
+            TrackInfoSheet(track: track)
+                .environmentObject(services)
+        }
+        .sheet(item: $services.selectedAlbum) { album in
+            AlbumPage(album: album)
+                .environmentObject(services)
+        }
+        .sheet(item: $services.selectedArtist) { artist in
+            ArtistPage(artist: artist)
+                .environmentObject(services)
+        }
+    }
+
+    private var tvHeader: some View {
+        HStack(spacing: 24) {
+            HStack(spacing: 10) {
+                Image(systemName: "waveform")
+                    .font(.system(size: 30, weight: .heavy))
+                    .foregroundColor(.white)
+                Text("Wavely")
+                    .font(.wavely(36))
+                    .foregroundColor(.white)
+            }
+            .padding(.trailing, 12)
+
+            ForEach(WavelyTab.allCases) { item in
+                let isSelected = tab == item && services.selectedPlaylist == nil
+                Button {
+                    tab = item
+                    services.selectedPlaylist = nil
+                } label: {
+                    Text(item.rawValue)
+                        .font(.wavely(22))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(isSelected ? WavelyColors.accent : Color.white.opacity(0.18))
+                .accessibilityLabel(item.rawValue)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 60)
+        .padding(.top, 30)
+        .padding(.bottom, 18)
     }
 }
 #endif

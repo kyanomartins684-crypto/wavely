@@ -110,7 +110,7 @@ struct EmptyStateView: View {
                         .padding(.vertical, 12)
                         .background(Capsule(style: .continuous).fill(WavelyColors.accent))
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
             }
         }
         .frame(maxWidth: .infinity)
@@ -150,7 +150,7 @@ struct ConnectStateView: View {
                     .padding(.vertical, 12)
                     .background(Capsule(style: .continuous).fill(WavelyColors.accent))
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
         }
         .frame(maxWidth: .infinity)
         .padding(26)
@@ -207,7 +207,7 @@ struct SongRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
 
             SongMoreMenu(track: track, queue: queue, tint: WavelyColors.ink.opacity(0.55), size: 36)
         }
@@ -277,7 +277,7 @@ struct HeroSongRow: View {
                 .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
 
             SongMoreMenu(track: track, queue: queue, tint: .white.opacity(0.75), size: 28)
         }

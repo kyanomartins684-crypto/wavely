@@ -1,6 +1,6 @@
 # Wavely
 
-**What it is:** A music player for Mac, iPhone and iPad that plays Apple Music and your own audio, with a calm, clear interface.
+**What it is:** A music player for Mac, iPhone, iPad, Apple TV and Android that plays Apple Music and your own audio, with a calm, clear interface.
 
 ## Features
 
@@ -52,13 +52,32 @@
 - **Lyrics are not shown.** Wavely has no lyric source for its library or files, so it does not show made-up words.
 - **Accent color comes from the system.** Wavely uses the macOS and iOS accent color, so the Settings window does not offer a separate one.
 - **iPhone and iPad do not control the Music app.** That feature exists only on the Mac. The touch layout hides it and never shows broken controls.
+- **The Apple TV app has no file picker.** Apple TV apps cannot open a document picker, so Upload Music & Video and Add .movpkg are hidden there. Apple TV plays the synced Apple Music library and any local files already in the library.
+- **The Apple TV app uses the remote.** Move the focus ring to a button and press Select to use it. Focus the progress bar and press left or right to seek 10 seconds. Press Menu to leave a playlist page.
 - **Space for play and pause needs the app in front.** Media keys work from anywhere for local files.
 
 ## Requirements
 
 - macOS 15 or later on Mac
-- iOS 18 or later on iPhone and iPad
-- Apple Music app for Apple Music features
+- iOS 18 or later on iPhone
+- iPadOS 18 or later for the universal iPhone/iPad app, or iPadOS 26 or later for the iPad app
+- tvOS 26 or later for the Apple TV app
+- Android 8.0 (API 26) or later for the Android app
+- Apple Music app for Apple Music features on Mac
+
+## Android
+
+The Android app is a separate Kotlin and Jetpack Compose project in `android/`. It plays the audio files on the phone through Android's MediaStore: Home, Library (songs, albums, artists, playlists), Search, Now Playing and the mini player. It has no Apple Music connection; Apple Music is an Apple-only service.
+
+### Build the Android APK
+
+```bash
+cd android
+~/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses   # first time only
+$HOME/.gradle/wrapper/dists/gradle-8.14.3-bin/*/gradle-8.14.3/bin/gradle assembleRelease
+```
+
+The APK is at `android/app/build/outputs/apk/release/app-release.apk`. The release APK is signed with the local debug key, so it installs on a phone with "install unknown apps" allowed. It is not on Google Play.
 
 ## Download
 
@@ -77,6 +96,21 @@ xcodebuild build -project Wavely.xcodeproj -target WavelymacOS -sdk macosx -conf
 ```bash
 xcodebuild build -project Wavely.xcodeproj -target Wavely -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO
 ```
+
+### iPad app (iPadOS 26)
+
+```bash
+xcodebuild build -project Wavely.xcodeproj -scheme WavelyiPadOS -destination 'platform=iOS Simulator,name=iPad Pro 13-inch (M5)' -configuration Debug
+```
+
+### Apple TV app (tvOS 26)
+
+```bash
+xcodebuild build -project Wavely.xcodeproj -scheme WavelytvOS -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' -configuration Debug
+```
+
+The Apple TV app adds a large-screen layout: a top tab bar for Home, Library and Search, the player bar at the bottom, a progress bar you seek with the remote, and nothing that needs a pointer or drag and drop. Both new apps start at OS 26.
+
 
 ### Install on Mac
 
@@ -101,6 +135,7 @@ Every push is checked by GitHub Actions: it builds the Mac app, builds the iPhon
 
 ## Changelog
 
+- **1.3.0** – Adds an iPadOS 26 app (`WavelyiPadOS`, iPad only), a tvOS 26 app (`WavelytvOS`, Apple TV) and an Android app (`android/`, Kotlin and Jetpack Compose, version 1.3.0) with a waveform launcher icon. Each OS has its own release on GitHub. The Apple TV app has a top tab bar, the player bar at the bottom, a remote-friendly progress bar (focus it and press left or right to seek 10 seconds) and Menu to leave a playlist page. Drag and drop, file pickers and text selection are hidden or skipped on Apple TV and guarded with `os(tvOS)` checks so all other targets stay the same.
 - **1.2.0** – Big improvement update: the toolbar title now shows the current section instead of the internal target name; the selected sidebar row has a solid readable highlight; the sidebar gains Library rows (Songs, Albums, Artists, Recently Added) and a Playlists group with a New Playlist button; the connection status has a symbol, a Try Again button and the macOS permission location; hero Play changes to Pause and fires once; hero Shuffle shows on and off; the Info button opens a real facts panel; Top Songs uses real play counts and hides when empty; Recently Played and Recently Added rows and See All links are added; the floating player has draggable progress with elapsed and remaining time, shuffle, repeat (off, all, one), volume, a real song menu and a quiet empty state; song menus work from three dots and right-click; the Mac gets keyboard shortcuts, menu bar commands, system media keys for local files, a Settings window and an appearance menu; Search gets auto-focus, Command F, accent-insensitive matching, playlist results, recent searches and Escape to clear; album pages show total length; missing covers show the waveform logo; the Library gains a Recently Added section; the Songs table has sortable, resizable columns that are remembered; local playlists can be reordered by dragging, in the page and in the sidebar; files can be added by dragging them onto the window; a missing local file stays marked with a Locate button; a narrow player bar moves shuffle, repeat and volume into the menu; tests grew from 30 to 48.
 - **1.1.1** – macOS look refresh: rounded window with transparent title bar, one full-bleed blurred album backdrop across both columns, dark frosted-glass sidebar card with traffic lights and sidebar toggle, tan caramel selected row, centered white-rimmed hero artwork with large title, artist and Apple Music line, shuffle + white Play pill + info controls, Top Songs heading, and a floating translucent bottom player bar.
 - **1.1.0** – macOS look refresh: rounded window chrome, dark glass sidebar card, single blurred album backdrop, centered hero with white-rimmed artwork, white Play pill and floating player bar.

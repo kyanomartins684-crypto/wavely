@@ -114,7 +114,7 @@ struct SearchView: View {
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel("Clear search")
             }
         }
@@ -143,7 +143,7 @@ struct SearchView: View {
                         .padding(.vertical, 6)
                         .padding(.horizontal, 4)
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel("Clear recent searches")
             }
             FlowChips(items: services.recentSearches) { term in
@@ -235,7 +235,7 @@ private struct FlowChips: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Capsule(style: .continuous).fill(WavelyColors.card))
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel("Search for \(item)")
             }
         }

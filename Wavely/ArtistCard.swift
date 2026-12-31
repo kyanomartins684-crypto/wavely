@@ -19,7 +19,7 @@ struct ArtistCard: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .sheet(isPresented: $showingArtist) {
             ArtistPage(artist: artist)
                 .environmentObject(services)

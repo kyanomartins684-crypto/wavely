@@ -213,7 +213,7 @@ private struct QueueListView: View {
                     .padding(.vertical, 6)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 Button {
                     services.removeFromQueue(at: index)
                 } label: {
@@ -223,7 +223,7 @@ private struct QueueListView: View {
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel("Remove \(track.title) from the queue")
             }
         }

@@ -7,8 +7,9 @@ struct HomeView: View {
     @AppStorage("wavelyAppearance") private var appearance = "system"
     @State private var showMovpkgImporter = false
 
-    init(selectedTab: WavelyTab? = nil) {
+    init(selectedTab: WavelyTab? = nil, showsTitle: Bool = true) {
         _selectedTab = State(initialValue: selectedTab ?? .home)
+        self.showsTitle = showsTitle
     }
 
     @State private var selectedTab: WavelyTab
@@ -221,7 +222,7 @@ struct HomeView: View {
                         )
                         .shadow(color: .black.opacity(0.35), radius: 26, y: 14)
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .disabled(heroTrack == nil)
                 .accessibilityLabel("Open Now Playing")
 
@@ -245,7 +246,7 @@ struct HomeView: View {
                                 .padding(.vertical, 2)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .wavelyButton()
                         .accessibilityLabel("Artist: \(heroSubtitle)")
                         .accessibilityHint("Opens the artist page")
                     }
@@ -261,7 +262,7 @@ struct HomeView: View {
                                 .padding(.vertical, 2)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .wavelyButton()
                         .accessibilityLabel("Album: \(albumName)")
                         .accessibilityHint("Opens the album page")
                     }
@@ -285,7 +286,7 @@ struct HomeView: View {
                             .background(circleGlass(selected: services.shuffleEnabled))
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .wavelyButton()
                     .accessibilityLabel(services.shuffleEnabled ? "Shuffle on" : "Shuffle off")
                     .accessibilityHint("Switches shuffle on or off")
 
@@ -307,7 +308,7 @@ struct HomeView: View {
                             .background(circleGlass(selected: false))
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .wavelyButton()
                     .accessibilityLabel("Song information")
                 }
                 .padding(.top, 6)
@@ -408,7 +409,7 @@ struct HomeView: View {
             .padding(.horizontal, 4)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .accessibilityLabel("See all \(title)")
     }
 
@@ -422,7 +423,7 @@ struct HomeView: View {
 
     private var lightPanel: some View {
         VStack(alignment: .leading, spacing: 26) {
-            #if !os(watchOS)
+            #if !os(watchOS) && !os(tvOS)
             movpkgSection
             #endif
 

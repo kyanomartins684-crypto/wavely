@@ -30,7 +30,7 @@ struct AlbumCard: View {
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .sheet(isPresented: $showingAlbum) {
             AlbumPage(album: album)
                 .environmentObject(services)

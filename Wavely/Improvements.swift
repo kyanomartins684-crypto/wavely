@@ -472,7 +472,7 @@ struct TrackInfoSheet: View {
                         .frame(width: 32, height: 32)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 .accessibilityLabel("Close")
             }
 
@@ -486,7 +486,9 @@ struct TrackInfoSheet: View {
                         Text(fact.value)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(WavelyColors.ink)
+                            #if !os(tvOS)
                             .textSelection(.enabled)
+                            #endif
                         Spacer(minLength: 0)
                     }
                 }
@@ -529,7 +531,7 @@ struct HomeTrackCard: View {
             .frame(width: 132, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .wavelyButton()
         .contextMenu {
             SongActionButtons(track: track, queue: queue)
         }
@@ -585,7 +587,7 @@ struct MissingSongRow: View {
                     .frame(minWidth: 44, minHeight: 36)
                     .background(Capsule(style: .continuous).fill(WavelyColors.accent))
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Locate \(track.title)")
             Button(role: .destructive, action: onDelete) {
                 Image(systemName: "trash")
@@ -594,7 +596,7 @@ struct MissingSongRow: View {
                     .frame(minWidth: 36, minHeight: 36)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Remove \(track.title) from library")
         }
         .padding(.vertical, 4)
@@ -763,6 +765,9 @@ enum FileDropSupport {
     }
 }
 
+// MARK: - Drop-on-window (Mac, iPhone and iPad)
+
+#if !os(watchOS) && !os(tvOS)
 /// Lets the user drop music and video files anywhere on the window.
 private struct FileDropCatcher: ViewModifier {
     @EnvironmentObject var services: AppServices
@@ -812,9 +817,11 @@ extension View {
     }
 }
 #endif
+#endif
 
 // MARK: - Drag and drop reordering
 
+#if !os(tvOS)
 /// Reorders songs in a local playlist while one is dragged over another.
 struct PlaylistTrackDropDelegate: DropDelegate {
     let targetID: String
@@ -860,6 +867,7 @@ struct PlaylistOrderDropDelegate: DropDelegate {
         return true
     }
 }
+#endif
 
 #if os(macOS)
 // MARK: - Songs table (macOS)
@@ -929,7 +937,7 @@ private struct SongsTableHeaderCell: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel("Sort by \(field.title)")
             .accessibilityValue(isActive ? (ascending ? "Ascending" : "Descending") : "Not sorted")
             Spacer(minLength: 0)
@@ -1008,7 +1016,7 @@ private struct SongTableRow: View {
                 .frame(width: settings.width(for: .title), height: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel(isMissing ? "\(track.title), missing file. Locate it again." : "Play \(track.title) by \(track.artistName)")
 
             Text(track.artistName)
@@ -1041,7 +1049,7 @@ private struct SongTableRow: View {
                     .frame(width: settings.width(for: .favorite), height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .wavelyButton()
             .accessibilityLabel(services.isFavorite(track) ? "Remove \(track.title) from Favorites" : "Add \(track.title) to Favorites")
         }
         .background(hovering ? WavelyColors.accent.opacity(0.08) : Color.clear)

@@ -35,7 +35,7 @@ struct MiniPlayer: View {
                         .wavelyGlass(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
 
                 Button {
                     music.togglePlayPause()
@@ -47,7 +47,7 @@ struct MiniPlayer: View {
                         .wavelyGlass(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
 
                 Button {
                     music.playNext()
@@ -59,7 +59,7 @@ struct MiniPlayer: View {
                         .wavelyGlass(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
                 #endif
 
                 ArtworkView(url: track.artworkURL, size: CGSize(width: 44, height: 44), cornerRadius: 10)
@@ -104,7 +104,7 @@ struct MiniPlayer: View {
                         .wavelyGlass(Circle())
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .wavelyButton()
 
                 SongMoreMenu(track: track, queue: music.queue, tint: ink, size: 34, showsPlaybackControls: true)
             }
@@ -240,6 +240,7 @@ private struct MiniProgressBar: View {
                     .frame(width: max(3, width * CGFloat(fraction)), height: 3)
             }
             .frame(height: 3)
+            #if !os(tvOS)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -253,6 +254,7 @@ private struct MiniProgressBar: View {
                         music.seek(to: f * duration)
                     }
             )
+            #endif
         }
         .frame(height: 3)
     }

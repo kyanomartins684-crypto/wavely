@@ -24,7 +24,7 @@ struct LibraryView: View {
 
                 favoritesSection
 
-                #if !os(watchOS)
+                #if !os(watchOS) && !os(tvOS)
                 yourMusicSection
                 #endif
 
@@ -36,7 +36,7 @@ struct LibraryView: View {
             .padding(.bottom, WavelyLayout.bottomInset)
         }
         .background(WavelyColors.canvas.ignoresSafeArea())
-        #if !os(watchOS)
+        #if !os(watchOS) && !os(tvOS)
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: mediaTypes,
@@ -98,7 +98,7 @@ struct LibraryView: View {
 
     // MARK: - Your Music (local files)
 
-    #if !os(watchOS)
+    #if !os(watchOS) && !os(tvOS)
     private var mediaTypes: [UTType] {
         var types: [UTType] = [.audiovisualContent, .audio, .video, .movie]
         let extensions = [
@@ -137,7 +137,7 @@ struct LibraryView: View {
                         .padding(.vertical, 9)
                         .background(Capsule(style: .continuous).fill(WavelyColors.accent))
                     }
-                    .buttonStyle(.plain)
+                    .wavelyButton()
                     MovpkgImportButton { showImporter = true }
                 }
             }
@@ -194,7 +194,7 @@ struct LibraryView: View {
                 .padding(.horizontal, 20)
             }
         }
-        #if !os(watchOS)
+        #if !os(watchOS) && !os(tvOS)
         .fileImporter(
             isPresented: $showLocate,
             allowedContentTypes: mediaTypes,
