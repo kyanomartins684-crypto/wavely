@@ -1,4 +1,7 @@
 import SwiftUI
+#if !os(watchOS)
+import UniformTypeIdentifiers
+#endif
 
 struct ContentView: View {
     @EnvironmentObject var services: AppServices
@@ -202,6 +205,7 @@ struct MacRootView: View {
             .padding(.vertical, 6)
         }
         .background(WindowChromeConfigurator())
+        .wavelyFileDrop()
         .animation(.easeInOut(duration: 0.18), value: services.sidebarSelection)
         .sheet(item: $services.infoTrack) { track in
             TrackInfoSheet(track: track)
@@ -230,6 +234,7 @@ struct MacSidebar: View {
     @State private var renamePresented = false
     @State private var deleteTarget: LocalPlaylist?
     @State private var deletePresented = false
+    @State private var draggingPlaylistID: String?
 
     /// Favorites, local playlists, then the playlists from the Music app library.
     private var allPlaylists: [LibraryPlaylist] {
@@ -329,36 +334,22 @@ struct MacSidebar: View {
 
                     VStack(spacing: 6) {
                         ForEach(allPlaylists) { playlist in
-                            MacSidebarRow(
-                                icon: playlist.id == "favorites" ? "star.fill" : "music.note.list",
-                                title: playlist.title,
-                                isSelected: services.selectedPlaylist?.id == playlist.id,
-                                indent: true
-                            ) {
-                                services.selectedPlaylist = playlist
-                            }
-                            .help(playlist.title)
-                            .accessibilityHint(playlist.title)
-                            .contextMenu {
-                                if let local = services.localPlaylists.playlist(id: playlist.id) {
-                                    Button("Rename Playlist…") {
-                                        renameTarget = local
-                                        renameText = local.name
-                                        renamePresented = true
+                            if services.localPlaylists.playlist(id: playlist.id) != nil {
+                                playlistRow(playlist)
+                                    .onDrag {
+                                        draggingPlaylistID = playlist.id
+                                        return NSItemProvider(object: playlist.id as NSString)
                                     }
-                                    Button("Delete Playlist…", role: .destructive) {
-                                        deleteTarget = local
-                                        deletePresented = true
-                                    }
-                                } else if playlist.id == "favorites" {
-                                    Button("Favorites holds your starred songs") {}
-                                        .disabled(true)
-                                } else {
-                                    Button("Rename Playlist…") {}
-                                        .disabled(true)
-                                    Button("The Music app does not allow Wavely to change this playlist") {}
-                                        .disabled(true)
-                                }
+                                    .onDrop(
+                                        of: [.text],
+                                        delegate: PlaylistOrderDropDelegate(
+                                            targetID: playlist.id,
+                                            draggingPlaylistID: $draggingPlaylistID,
+                                            store: services.localPlaylists
+                                        )
+                                    )
+                            } else {
+                                playlistRow(playlist)
                             }
                         }
                     }
@@ -411,12 +402,55 @@ struct MacSidebar: View {
         }
     }
 
+    @ViewBuilder
+    private func playlistRow(_ playlist: LibraryPlaylist) -> some View {
+        MacSidebarRow(
+            icon: playlist.id == "favorites" ? "star.fill" : "music.note.list",
+            title: playlist.title,
+            isSelected: services.selectedPlaylist?.id == playlist.id,
+            indent: true
+        ) {
+            services.selectedPlaylist = playlist
+        }
+        .help(playlist.title)
+        .accessibilityHint(playlist.title)
+        .contextMenu {
+            if let local = services.localPlaylists.playlist(id: playlist.id) {
+                Button("Rename Playlist…") {
+                    renameTarget = local
+                    renameText = local.name
+                    renamePresented = true
+                }
+                Button("Delete Playlist…", role: .destructive) {
+                    deleteTarget = local
+                    deletePresented = true
+                }
+            } else if playlist.id == "favorites" {
+                Button("Favorites holds your starred songs") {}
+                    .disabled(true)
+            } else {
+                Button("Rename Playlist…") {}
+                    .disabled(true)
+                Button("The Music app does not allow Wavely to change this playlist") {}
+                    .disabled(true)
+            }
+        }
+    }
+
     private func groupHeading(_ title: String) -> some View {
         Text(title)
             .font(.system(size: 11, weight: .bold))
             .foregroundColor(.white.opacity(0.55))
             .textCase(.uppercase)
             .padding(.horizontal, 10)
+    }
+}
+
+/// Reads the width of the floating player bar so controls can move into the menu.
+private struct PlayerBarWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
@@ -625,8 +659,12 @@ private struct MacFloatingPlayerBar: View {
     let track: UnifiedTrack
     @EnvironmentObject var services: AppServices
     @State private var dragTime: TimeInterval?
+    @State private var barWidth: CGFloat = 0
 
     private var music: AppleMusicService { services.appleMusic }
+
+    /// In a narrow window, shuffle, repeat and volume move into the song menu.
+    private var showsExtraControls: Bool { barWidth == 0 || barWidth >= 640 }
 
     private var duration: TimeInterval {
         max(music.playbackDuration, track.duration)
@@ -720,31 +758,33 @@ private struct MacFloatingPlayerBar: View {
 
             Spacer(minLength: 2)
 
-            // Shuffle with a visible on or off state.
-            Button {
-                services.shuffleEnabled.toggle()
-            } label: {
-                Image(systemName: "shuffle")
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundColor(services.shuffleEnabled ? WavelyColors.accentSoft : .white)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(services.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+            if showsExtraControls {
+                // Shuffle with a visible on or off state.
+                Button {
+                    services.shuffleEnabled.toggle()
+                } label: {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundColor(services.shuffleEnabled ? WavelyColors.accentSoft : .white)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(services.shuffleEnabled ? "Shuffle on" : "Shuffle off")
 
-            // Repeat: off, all and one.
-            Button {
-                services.cycleRepeat()
-            } label: {
-                Image(systemName: services.repeatMode.icon)
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundColor(services.repeatMode.isOn ? WavelyColors.accentSoft : .white)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Circle())
+                // Repeat: off, all and one.
+                Button {
+                    services.cycleRepeat()
+                } label: {
+                    Image(systemName: services.repeatMode.icon)
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundColor(services.repeatMode.isOn ? WavelyColors.accentSoft : .white)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(services.repeatMode.label)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(services.repeatMode.label)
 
             // Favorite.
             Button {
@@ -758,15 +798,31 @@ private struct MacFloatingPlayerBar: View {
             .buttonStyle(.plain)
             .accessibilityLabel(services.isFavorite(track) ? "Remove from Favorites" : "Add to Favorites")
 
-            VolumeSlider(width: 56)
+            if showsExtraControls {
+                VolumeSlider(width: 56)
+            }
 
-            // Real menu instead of jumping to Now Playing.
-            SongMoreMenu(track: track, queue: music.queue, tint: .white, size: 30)
+            // Real menu. In a narrow window it also holds shuffle, repeat and volume.
+            SongMoreMenu(
+                track: track,
+                queue: music.queue,
+                tint: .white,
+                size: 30,
+                showsPlaybackControls: !showsExtraControls
+            )
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: 820)
         .background(barBackground(ink: .white))
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: PlayerBarWidthKey.self, value: proxy.size.width)
+            }
+        )
+        .onPreferenceChange(PlayerBarWidthKey.self) { width in
+            if abs(width - barWidth) > 1 { barWidth = width }
+        }
         .task(id: track.id) {
             await services.loadArtworkIfNeeded(for: track)
         }
@@ -900,6 +956,7 @@ struct PhoneRootView: View {
             .padding(.bottom, 6)
         }
         .background(WavelyColors.canvas.ignoresSafeArea())
+        .wavelyFileDrop()
         .sheet(item: $services.infoTrack) { track in
             TrackInfoSheet(track: track)
                 .environmentObject(services)

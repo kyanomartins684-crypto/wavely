@@ -6,9 +6,14 @@ import UniformTypeIdentifiers
 struct LibraryView: View {
     @EnvironmentObject var services: AppServices
     @State private var showImporter = false
+    @State private var locateTarget: UnifiedTrack?
+    @State private var showLocate = false
 
     private var music: AppleMusicService { services.appleMusic }
     private var localSongs: [UnifiedTrack] { services.localMusic.tracks }
+    private var playableLocalSongs: [UnifiedTrack] {
+        localSongs.filter { !services.localMusic.isMissing($0) }
+    }
     private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
     private var sections: [LibrarySection] { LibrarySection.allCases }
 
@@ -45,6 +50,17 @@ struct LibraryView: View {
             }
         }
         #endif
+        .onAppear {
+            if let track = services.locateTrack {
+                locateTarget = track
+                showLocate = true
+            }
+        }
+        .onChange(of: services.locateTrack) { _, track in
+            guard let track else { return }
+            locateTarget = track
+            showLocate = true
+        }
     }
 
     private var favoritesSection: some View {
@@ -153,20 +169,53 @@ struct LibraryView: View {
             } else {
                 VStack(spacing: 6) {
                     ForEach(localSongs) { track in
-                        SongRow(track: track)
-                            .contextMenu {
-                                Button(role: .destructive) {
-                                    services.localMusic.remove(track)
-                                } label: {
-                                    Label("Delete from Library", systemImage: "trash")
+                        if services.localMusic.isMissing(track) {
+                            MissingSongRow(
+                                track: track,
+                                onLocate: {
+                                    locateTarget = track
+                                    showLocate = true
+                                },
+                                onDelete: { services.localMusic.remove(track) }
+                            )
+                        } else {
+                            SongRow(track: track, queue: playableLocalSongs)
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        services.localMusic.remove(track)
+                                    } label: {
+                                        Label("Delete from Library", systemImage: "trash")
+                                    }
                                 }
-                            }
+                        }
                         Divider().overlay(WavelyColors.hairline)
                     }
                 }
                 .padding(.horizontal, 20)
             }
         }
+        #if !os(watchOS)
+        .fileImporter(
+            isPresented: $showLocate,
+            allowedContentTypes: mediaTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            guard let target = locateTarget else { return }
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                Task {
+                    await services.localMusic.relocate(target, to: url)
+                    locateTarget = nil
+                    services.locateTrack = nil
+                }
+            case .failure(let error):
+                services.localMusic.lastImportError = "Couldn't open the file. \(error.localizedDescription)"
+                locateTarget = nil
+                services.locateTrack = nil
+            }
+        }
+        #endif
     }
     #endif
 
@@ -249,6 +298,10 @@ struct LibraryView: View {
         if songs.isEmpty {
             EmptyStateView(icon: "music.note", title: "No songs", message: "No songs from your Apple Music library are in the synced data.")
         } else {
+            #if os(macOS)
+            SongsTableView(songs: songs, settings: services.songsTable)
+                .padding(.horizontal, 20)
+            #else
             LazyVStack(spacing: 6) {
                 ForEach(songs) { track in
                     SongRow(track: track, queue: songs)
@@ -256,6 +309,7 @@ struct LibraryView: View {
                 }
             }
             .padding(.horizontal, 20)
+            #endif
         }
     }
 

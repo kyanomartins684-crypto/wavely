@@ -3,6 +3,9 @@ import MusicKit
 import MediaPlayer
 import SwiftUI
 import Combine
+#if !os(watchOS)
+import UniformTypeIdentifiers
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -52,6 +55,10 @@ final class AppServices: ObservableObject {
     @Published var recentSearches: [String] = []
     /// Changes when the Search command is used, so the search field can take focus.
     @Published var focusSearchToken = UUID()
+    /// A local song whose file is missing, waiting for a new location.
+    @Published var locateTrack: UnifiedTrack?
+    /// Sorting and column widths of the Songs table, saved between launches.
+    let songsTable = SongsTableSettings()
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -332,6 +339,21 @@ final class AppServices: ObservableObject {
         selectedPlaylist = nil
         focusSearchToken = UUID()
     }
+
+    /// Adds files dropped onto the window. Only music and video files are imported.
+    #if !os(watchOS)
+    func importDroppedFiles(_ providers: [NSItemProvider]) {
+        FileDropSupport.urls(from: providers) { [weak self] urls in
+            guard let self else { return }
+            let supported = FileDropSupport.filterSupported(urls)
+            guard !supported.isEmpty else {
+                self.localMusic.lastImportError = "No music or video files were dropped. Add files such as MP3, M4A, WAV or MOV."
+                return
+            }
+            Task { await self.localMusic.importFiles(supported) }
+        }
+    }
+    #endif
 
 }
 
@@ -1054,6 +1076,12 @@ final class AppleMusicService: ObservableObject {
         switch track.sourceType {
         case .localFile:
             playbackError = nil
+            if localLibrary?.isMissing(track) == true {
+                currentTrack = track
+                isPlaying = false
+                playbackError = "The file for “\(track.title)” is missing. Open Library to locate it again."
+                return
+            }
             #if os(macOS)
             if currentTrack?.sourceType == .musicApp, isPlaying, MusicAppBridge.isMusicRunning {
                 _ = try? MusicAppBridge.pause()

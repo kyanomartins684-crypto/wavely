@@ -169,10 +169,16 @@ struct SongRow: View {
     @EnvironmentObject var services: AppServices
     @State private var showingNowPlaying = false
 
+    private var isMissing: Bool {
+        services.localMusic.isMissing(track)
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             Button {
-                if let queue, let index = queue.firstIndex(where: { $0.id == track.id }) {
+                if isMissing {
+                    services.locateTrack = track
+                } else if let queue, let index = queue.firstIndex(where: { $0.id == track.id }) {
                     services.playQueue(queue, startingAt: index)
                 } else {
                     services.playQueue([track])
@@ -185,10 +191,17 @@ struct SongRow: View {
                             .font(.wavely(15))
                             .foregroundColor(WavelyColors.ink)
                             .lineLimit(1)
-                        Text(track.artistName)
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundColor(WavelyColors.inkSecondary)
-                            .lineLimit(1)
+                        if isMissing {
+                            Text("Missing file. Locate it in Library.")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.red)
+                                .lineLimit(1)
+                        } else {
+                            Text(track.artistName)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(WavelyColors.inkSecondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 8)
                 }

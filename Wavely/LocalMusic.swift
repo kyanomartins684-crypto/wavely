@@ -17,6 +17,7 @@ import AppKit
 /// Files are copied into Application Support so playback works after relaunch.
 final class LocalMusicLibrary: ObservableObject {
     @Published private(set) var tracks: [UnifiedTrack] = []
+    @Published private(set) var missingTrackIDs: Set<String> = []
     @Published var isImporting = false
     @Published var lastImportError: String?
 
@@ -68,6 +69,7 @@ final class LocalMusicLibrary: ObservableObject {
                 let track = makeTrack(from: record)
                 await MainActor.run {
                     records.append(record)
+                    missingTrackIDs.remove(record.id)
                     if let track { tracks.append(track) }
                     save()
                 }
@@ -97,6 +99,7 @@ final class LocalMusicLibrary: ObservableObject {
         guard track.sourceType == .localFile else { return }
         records.removeAll { $0.id == track.id }
         tracks.removeAll { $0.id == track.id }
+        missingTrackIDs.remove(track.id)
         if let file = track.localMetadata?.fileURL {
             try? fileManager.removeItem(at: file)
         }
@@ -104,6 +107,58 @@ final class LocalMusicLibrary: ObservableObject {
             try? fileManager.removeItem(at: art)
         }
         save()
+    }
+
+    /// True when the audio file for this local song was moved or deleted.
+    func isMissing(_ track: UnifiedTrack) -> Bool {
+        track.sourceType == .localFile && missingTrackIDs.contains(track.id)
+    }
+
+    /// Finds a new location for a missing file and keeps the song in playlists.
+    /// The song keeps its ID, name, favorite state and place in playlists.
+    @discardableResult
+    func relocate(_ track: UnifiedTrack, to url: URL) async -> Bool {
+        guard track.sourceType == .localFile,
+              let index = records.firstIndex(where: { $0.id == track.id }) else { return false }
+        let old = records[index]
+        do {
+            let imported = try await importOne(url)
+            let replacement = Record(
+                id: old.id,
+                fileName: imported.fileName,
+                title: imported.title,
+                artist: imported.artist,
+                album: imported.album,
+                duration: imported.duration > 0 ? imported.duration : old.duration,
+                artworkFileName: imported.artworkFileName ?? old.artworkFileName,
+                dateAdded: old.dateAdded,
+                isVideo: imported.isVideo
+            )
+            await MainActor.run {
+                // Remove the old broken copy only after the new file is in place.
+                if old.fileName != replacement.fileName {
+                    try? fileManager.removeItem(at: folder.appendingPathComponent(old.fileName))
+                }
+                records[index] = replacement
+                missingTrackIDs.remove(old.id)
+                if let fresh = makeTrack(from: replacement) {
+                    if let existing = tracks.firstIndex(where: { $0.id == old.id }) {
+                        tracks[existing] = fresh
+                    } else {
+                        tracks.append(fresh)
+                    }
+                }
+                lastImportError = nil
+                save()
+            }
+            return true
+        } catch {
+            await MainActor.run {
+                let message = (error as? LocalizedError)?.errorDescription
+                lastImportError = message ?? "Couldn't use this file for the missing song."
+            }
+            return false
+        }
     }
 
     private func importOne(_ url: URL) async throws -> Record {
@@ -286,7 +341,10 @@ final class LocalMusicLibrary: ObservableObject {
 
     private func makeTrack(from record: Record) -> UnifiedTrack? {
         let audioURL = folder.appendingPathComponent(record.fileName)
-        guard fileManager.fileExists(atPath: audioURL.path) else { return nil }
+        // Missing files stay in the library so the user can locate them again.
+        if !fileManager.fileExists(atPath: audioURL.path) {
+            missingTrackIDs.insert(record.id)
+        }
         let artworkURL = record.artworkFileName.map { folder.appendingPathComponent($0) }
         let isVideo = record.isVideo ?? false
         let isMovpkg = Movpkg.isMovpkg(audioURL)
@@ -319,6 +377,7 @@ final class LocalMusicLibrary: ObservableObject {
         guard let data = try? Data(contentsOf: indexURL),
               let decoded = try? JSONDecoder().decode([Record].self, from: data) else { return }
         records = decoded
+        missingTrackIDs = []
         tracks = decoded.compactMap { makeTrack(from: $0) }
     }
 

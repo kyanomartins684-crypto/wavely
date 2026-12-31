@@ -165,4 +165,122 @@ final class ImprovementsTests: XCTestCase {
     func testLibrarySectionsHaveTitles() {
         XCTAssertEqual(LibrarySection.allCases.map(\.title), ["Songs", "Albums", "Artists", "Recently Added"])
     }
+
+    // MARK: - Songs table sorting and layout
+
+    func testSongSorterSortsByEachField() {
+        let a = makeTrack(id: "a", title: "Beta", artist: "Zed", album: "Two")
+        let b = makeTrack(id: "b", title: "Alpha", artist: "Amy", album: "One")
+        let c = UnifiedTrack(
+            id: "c",
+            sourceType: .localFile,
+            title: "Gamma",
+            artistName: "Mia",
+            albumTitle: "Three",
+            duration: 400,
+            isExplicit: false,
+            qualityInfo: AudioQualityInfo(codecName: "Your Music", detailLabel: "Your Music", isLossless: false, isHiResLossless: false)
+        )
+        let tracks = [a, b, c]
+
+        XCTAssertEqual(SongSorter.sorted(tracks, by: .title, ascending: true).map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(SongSorter.sorted(tracks, by: .title, ascending: false).map(\.id), ["c", "a", "b"])
+        XCTAssertEqual(SongSorter.sorted(tracks, by: .artist, ascending: true).map(\.id), ["b", "c", "a"])
+        XCTAssertEqual(SongSorter.sorted(tracks, by: .album, ascending: true).map(\.id), ["b", "c", "a"])
+        XCTAssertEqual(SongSorter.sorted(tracks, by: .length, ascending: false).map(\.id), ["c", "a", "b"])
+        XCTAssertEqual(SongSorter.sorted(tracks, by: .favorite, ascending: false, favoriteIDs: ["a", "c"]).map(\.id), ["a", "c", "b"])
+    }
+
+    func testSongsTableSettingsToggleAndRemember() {
+        let name = "wavely.tests.songsTable"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let settings = SongsTableSettings(defaults: defaults)
+
+        XCTAssertEqual(settings.sortField, .title)
+        XCTAssertTrue(settings.sortAscending)
+
+        settings.toggleSort(.title)
+        XCTAssertFalse(settings.sortAscending)
+        settings.toggleSort(.favorite)
+        XCTAssertEqual(settings.sortField, .favorite)
+        XCTAssertFalse(settings.sortAscending)
+        settings.toggleSort(.artist)
+        XCTAssertEqual(settings.sortField, .artist)
+        XCTAssertTrue(settings.sortAscending)
+
+        settings.setWidth(9999, for: .title)
+        XCTAssertEqual(settings.width(for: .title), SongsTableSettings.maxWidth)
+        settings.setWidth(10, for: .artist)
+        XCTAssertEqual(settings.width(for: .artist), SongsTableSettings.minWidth)
+        settings.setWidth(240, for: .album)
+        XCTAssertEqual(settings.width(for: .album), 240)
+
+        let reloaded = SongsTableSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.sortField, .artist)
+        XCTAssertTrue(reloaded.sortAscending)
+        XCTAssertEqual(reloaded.width(for: .album), 240)
+        XCTAssertEqual(reloaded.width(for: .title), SongsTableSettings.maxWidth)
+        XCTAssertEqual(reloaded.width(for: .length), SongsTableSettings.defaultWidths[.length])
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    // MARK: - Drag reorder
+
+    func testLocalPlaylistStoreMovesOneTrackToIndex() {
+        let name = "wavely.tests.playlists.4"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let store = LocalPlaylistStore(defaults: defaults)
+        guard let list = store.create(name: "Order") else { return XCTFail("playlist not created") }
+        store.setTracks(["a", "b", "c"], for: list.id)
+
+        store.move(trackID: "c", toIndex: 0, in: list.id)
+        XCTAssertEqual(store.playlist(id: list.id)?.trackIDs, ["c", "a", "b"])
+        store.move(trackID: "c", toIndex: 2, in: list.id)
+        XCTAssertEqual(store.playlist(id: list.id)?.trackIDs, ["a", "b", "c"])
+        store.move(trackID: "missing", toIndex: 0, in: list.id)
+        XCTAssertEqual(store.playlist(id: list.id)?.trackIDs, ["a", "b", "c"])
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    func testLocalPlaylistStoreMovesPlaylists() {
+        let name = "wavely.tests.playlists.5"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let store = LocalPlaylistStore(defaults: defaults)
+        guard let first = store.create(name: "First"),
+              let second = store.create(name: "Second"),
+              let third = store.create(name: "Third") else { return XCTFail("playlists not created") }
+
+        store.movePlaylist(id: third.id, toIndex: 0)
+        XCTAssertEqual(store.playlists.map(\.id), [third.id, first.id, second.id])
+        store.movePlaylist(id: third.id, toIndex: 99)
+        XCTAssertEqual(store.playlists.map(\.id), [first.id, second.id, third.id])
+        store.movePlaylist(id: "missing", toIndex: 0)
+        XCTAssertEqual(store.playlists.map(\.id), [first.id, second.id, third.id])
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    // MARK: - File drag and drop
+
+    func testFileDropSupportKeepsOnlySupportedFiles() {
+        let music = URL(fileURLWithPath: "/tmp/Song.MP3")
+        let video = URL(fileURLWithPath: "/tmp/Clip.mov")
+        let package = URL(fileURLWithPath: "/tmp/Package.movpkg")
+        let text = URL(fileURLWithPath: "/tmp/notes.txt")
+        let image = URL(fileURLWithPath: "/tmp/cover.jpg")
+        let web = URL(string: "https://example.com/song.mp3")!
+
+        XCTAssertTrue(FileDropSupport.isSupported(music))
+        XCTAssertTrue(FileDropSupport.isSupported(video))
+        XCTAssertTrue(FileDropSupport.isSupported(package))
+        XCTAssertFalse(FileDropSupport.isSupported(text))
+        XCTAssertFalse(FileDropSupport.isSupported(image))
+        XCTAssertFalse(FileDropSupport.isSupported(web))
+
+        let filtered = FileDropSupport.filterSupported([music, text, music, video, web, package])
+        XCTAssertEqual(filtered.map(\.lastPathComponent), ["Song.MP3", "Clip.mov", "Package.movpkg"])
+        XCTAssertTrue(FileDropSupport.filterSupported([]).isEmpty)
+    }
 }

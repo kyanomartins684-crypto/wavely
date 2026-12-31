@@ -1,9 +1,11 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PlaylistPage: View {
     let playlist: LibraryPlaylist
     @EnvironmentObject var services: AppServices
     @Environment(\.dismiss) private var dismiss
+    @State private var draggingTrackID: String?
 
     private var music: AppleMusicService { services.appleMusic }
     private var isFavorites: Bool { playlist.id == "favorites" }
@@ -93,16 +95,37 @@ struct PlaylistPage: View {
                                 .font(.wavely(20))
                                 .foregroundColor(.white)
                                 .padding(.bottom, 4)
-                            ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
-                                PlaylistTrackRow(
+                            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                                let row = PlaylistTrackRow(
                                     track: track,
                                     isCurrent: music.currentTrack?.id == track.id,
                                     tracks: tracks,
                                     index: index,
+                                    isReorderable: localPlaylist != nil,
                                     onRemove: localPlaylist == nil ? nil : {
                                         services.localPlaylists.remove(trackID: track.id, from: playlist.id)
                                     }
                                 )
+                                if localPlaylist != nil {
+                                    row
+                                        .onDrag {
+                                            draggingTrackID = track.id
+                                            return NSItemProvider(object: track.id as NSString)
+                                        }
+                                        .onDrop(
+                                            of: [.text],
+                                            delegate: PlaylistTrackDropDelegate(
+                                                targetID: track.id,
+                                                playlistID: playlist.id,
+                                                draggingTrackID: $draggingTrackID,
+                                                store: services.localPlaylists,
+                                                visibleTracks: tracks
+                                            )
+                                        )
+                                        .accessibilityHint("Drag to reorder")
+                                } else {
+                                    row
+                                }
                             }
                         }
                         .padding(.horizontal, 20)
@@ -133,6 +156,7 @@ private struct PlaylistTrackRow: View {
     let isCurrent: Bool
     let tracks: [UnifiedTrack]
     let index: Int
+    var isReorderable: Bool = false
     var onRemove: (() -> Void)? = nil
     @EnvironmentObject var services: AppServices
 
@@ -158,7 +182,7 @@ private struct PlaylistTrackRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white.opacity(0.55))
                 }
-                Image(systemName: isCurrent ? "waveform" : "ellipsis")
+                Image(systemName: isReorderable ? "line.3.horizontal" : (isCurrent ? "waveform" : "ellipsis"))
                     .font(.system(size: 15, weight: .heavy))
                     .foregroundColor(.white.opacity(0.75))
             }

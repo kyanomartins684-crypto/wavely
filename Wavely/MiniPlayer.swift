@@ -106,7 +106,7 @@ struct MiniPlayer: View {
                 }
                 .buttonStyle(.plain)
 
-                SongMoreMenu(track: track, queue: music.queue, tint: ink, size: 34)
+                SongMoreMenu(track: track, queue: music.queue, tint: ink, size: 34, showsPlaybackControls: true)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
