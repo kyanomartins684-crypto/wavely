@@ -12,7 +12,10 @@ struct AlbumPage: View {
     private var metaLine: String {
         var parts: [String] = ["Album"]
         if let year = album.releaseYear { parts.append(year) }
-        if let count = album.trackCount { parts.append("\(count) tracks") }
+        let count = tracks.isEmpty ? (album.trackCount ?? 0) : tracks.count
+        if count > 0 { parts.append(count == 1 ? "1 track" : "\(count) tracks") }
+        let total = tracks.reduce(0) { $0 + max($1.duration, 0) }
+        if total > 0 { parts.append(formattedDuration(total)) }
         return parts.joined(separator: " • ")
     }
 
@@ -62,13 +65,13 @@ struct AlbumPage: View {
                     } else {
                         HStack(spacing: 22) {
                             GlassCircleButton(icon: "shuffle") {
-                                Task { try? await services.appleMusic.playQueue(tracks.shuffled()) }
+                                services.playQueue(tracks.shuffled())
                             }
                             PlayPillButton {
-                                Task { try? await services.appleMusic.playQueue(tracks) }
+                                services.playQueue(tracks, respectShuffle: true)
                             }
                             GlassCircleButton(icon: "list.bullet") {
-                                Task { try? await services.appleMusic.playQueue(Array(tracks.suffix(1))) }
+                                services.playQueue(Array(tracks.suffix(1)))
                             }
                         }
                         .padding(.top, 22)

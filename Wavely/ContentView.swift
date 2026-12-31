@@ -18,39 +18,68 @@ struct ContentView: View {
 
 // MARK: - macOS sidebar chrome
 
-/// A small rounded pill that shows the connection status at the bottom of the sidebar.
+/// Connection status at the bottom of the sidebar.
+/// Connected shows a green dot and short text. Disconnected shows a different symbol
+/// and color, explains the problem in plain words and offers a retry button.
 private struct MusicAppStatusPill: View {
     @EnvironmentObject var services: AppServices
 
+    private var connected: Bool { services.appleMusic.musicAppConnected }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer()
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(services.appleMusic.musicAppConnected ? .green : .red)
-                    .frame(width: 8, height: 8)
-                Text(statusText)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(textColor)
+            Spacer(minLength: 8)
+            if connected {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(.green)
+                        .frame(width: 8, height: 8)
+                    Text("Connected to Music app")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(WavelyColors.inkSecondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.red)
+                        Text("Not connected to Music app")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.red)
+                    }
+                    if services.appleMusic.musicAppPermissionDenied {
+                        Text("Allow Wavely to control Music in System Settings → Privacy & Security → Automation.")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(WavelyColors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("Open Music and press Try Again.")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(WavelyColors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button {
+                        Task { await services.appleMusic.requestAuthorization() }
+                    } label: {
+                        Text("Try Again")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule(style: .continuous).fill(WavelyColors.accent))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Try again to connect to the Music app")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var statusText: String {
-        if services.appleMusic.musicAppConnected {
-            return "Connected to Music app"
-        }
-        return "Not connected to Music app"
-    }
-
-    private var textColor: Color {
-        if services.appleMusic.musicAppConnected {
-            return WavelyColors.inkSecondary
-        }
-        return .red
     }
 }
 
@@ -65,7 +94,18 @@ private struct MacWindowHeader: View {
                     window.makeMain()
                     // Toggle the sidebar via the standard keyboard shortcut (Cmd+Option+S).
                     let flags: NSEvent.ModifierFlags = [.command, .option]
-                    let event = NSEvent.keyEvent(with: .leftMouseDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "s", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x1A)
+                    let event = NSEvent.keyEvent(
+                        with: .leftMouseDown,
+                        location: .zero,
+                        modifierFlags: flags,
+                        timestamp: 0,
+                        windowNumber: window.windowNumber,
+                        context: nil,
+                        characters: "s",
+                        charactersIgnoringModifiers: "",
+                        isARepeat: false,
+                        keyCode: 0x1A
+                    )
                     if let e = event { NSApp.postEvent(e, atStart: true) }
                 }
             } label: {
@@ -152,23 +192,31 @@ struct MacRootView: View {
                     ambientArtworkURL: ambientArtworkURL
                 )
                 .frame(width: sidebarWidth)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(minWidth: 240, maxWidth: 380)
+                .frame(minWidth: 240, maxWidth: 360)
                 .padding(.horizontal, 6)
 
-                Divider().opacity(0.0)
-
-                // Main panel: the toolbar title, the hero and the list.
+                // Main panel: the section title, the content and the floating player.
                 MacMainPanel(ambientArtworkURL: ambientArtworkURL)
                     .frame(minWidth: 520)
             }
             .padding(.vertical, 6)
         }
         .background(WindowChromeConfigurator())
-        .animation(.snappy(duration: 0.22), value: services.sidebarSelection)
+        .animation(.easeInOut(duration: 0.18), value: services.sidebarSelection)
+        .sheet(item: $services.infoTrack) { track in
+            TrackInfoSheet(track: track)
+                .environmentObject(services)
+        }
+        .sheet(item: $services.selectedAlbum) { album in
+            AlbumPage(album: album)
+                .environmentObject(services)
+        }
+        .sheet(item: $services.selectedArtist) { artist in
+            ArtistPage(artist: artist)
+                .environmentObject(services)
+        }
     }
 }
-
 
 // MARK: - Sidebar
 
@@ -177,38 +225,147 @@ struct MacSidebar: View {
     @Binding var selection: WavelyTab
     let ambientArtworkURL: URL?
 
+    @State private var renameTarget: LocalPlaylist?
+    @State private var renameText = ""
+    @State private var renamePresented = false
+    @State private var deleteTarget: LocalPlaylist?
+    @State private var deletePresented = false
+
+    /// Favorites, local playlists, then the playlists from the Music app library.
+    private var allPlaylists: [LibraryPlaylist] {
+        var list: [LibraryPlaylist] = [services.favoritesPlaylist]
+        list += services.localPlaylists.playlists.map { playlist in
+            LibraryPlaylist(
+                id: playlist.id,
+                title: playlist.name,
+                curator: "Your playlist",
+                artworkURL: nil,
+                trackCount: playlist.trackIDs.count
+            )
+        }
+        list += services.appleMusic.libraryPlaylists
+        return list
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             MacWindowHeader()
 
-            VStack(spacing: 0) {
-                // Logo row.
-                HStack(spacing: 9) {
-                    Image(systemName: "waveform")
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundColor(.white)
-                    Text("Wavely")
-                        .font(.wavely(28))
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 15)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: WavelySpace.md) {
+                    // Logo row.
+                    HStack(spacing: 9) {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 16, weight: .heavy))
+                            .foregroundColor(.white)
+                        Text("Wavely")
+                            .font(.wavely(28))
+                            .foregroundColor(.white)
+                            .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, WavelySpace.sm)
 
-                // Navigation rows.
-                VStack(spacing: 10) {
-                    ForEach(WavelyTab.allCases) { tab in
-                        MacSidebarRow(tab: tab, isSelected: selection == tab) {
-                            selection = tab
+                    // Top level rows.
+                    VStack(spacing: 6) {
+                        ForEach(WavelyTab.allCases) { tab in
+                            MacSidebarRow(
+                                icon: tab.icon,
+                                title: tab.rawValue,
+                                isSelected: selection == tab && services.selectedPlaylist == nil
+                            ) {
+                                selection = tab
+                                services.selectedPlaylist = nil
+                            }
+                        }
+                    }
+
+                    // Library heading and rows.
+                    groupHeading("Library")
+                    VStack(spacing: 6) {
+                        ForEach(LibrarySection.allCases) { section in
+                            MacSidebarRow(
+                                icon: section.icon,
+                                title: section.title,
+                                isSelected: selection == .library
+                                    && services.selectedPlaylist == nil
+                                    && services.librarySection == section,
+                                indent: true
+                            ) {
+                                services.librarySection = section
+                                services.selectedPlaylist = nil
+                                selection = .library
+                            }
+                        }
+                    }
+
+                    // Playlists heading and rows.
+                    HStack(spacing: 6) {
+                        groupHeading("Playlists")
+                        Spacer(minLength: 4)
+                        Button {
+                            if let created = services.createPlaylist() {
+                                services.selectedPlaylist = LibraryPlaylist(
+                                    id: created.id,
+                                    title: created.name,
+                                    curator: "Your playlist",
+                                    artworkURL: nil,
+                                    trackCount: 0
+                                )
+                                selection = .library
+                            }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12, weight: .heavy))
+                                .foregroundColor(.white)
+                                .frame(width: 24, height: 24)
+                                .background(Circle().fill(.white.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("New Playlist")
+                        .accessibilityLabel("New Playlist")
+                    }
+                    .padding(.trailing, 6)
+
+                    VStack(spacing: 6) {
+                        ForEach(allPlaylists) { playlist in
+                            MacSidebarRow(
+                                icon: playlist.id == "favorites" ? "star.fill" : "music.note.list",
+                                title: playlist.title,
+                                isSelected: services.selectedPlaylist?.id == playlist.id,
+                                indent: true
+                            ) {
+                                services.selectedPlaylist = playlist
+                            }
+                            .help(playlist.title)
+                            .accessibilityHint(playlist.title)
+                            .contextMenu {
+                                if let local = services.localPlaylists.playlist(id: playlist.id) {
+                                    Button("Rename Playlist…") {
+                                        renameTarget = local
+                                        renameText = local.name
+                                        renamePresented = true
+                                    }
+                                    Button("Delete Playlist…", role: .destructive) {
+                                        deleteTarget = local
+                                        deletePresented = true
+                                    }
+                                } else if playlist.id == "favorites" {
+                                    Button("Favorites holds your starred songs") {}
+                                        .disabled(true)
+                                } else {
+                                    Button("Rename Playlist…") {}
+                                        .disabled(true)
+                                    Button("The Music app does not allow Wavely to change this playlist") {}
+                                        .disabled(true)
+                                }
+                            }
                         }
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.bottom, WavelySpace.lg)
             }
-
-            // Rest of the sidebar is empty dark glass.
-            Spacer()
 
             MusicAppStatusPill()
         }
@@ -226,43 +383,85 @@ struct MacSidebar: View {
                         .strokeBorder(.white.opacity(0.16), lineWidth: 1)
                 )
         }
+        .alert("Rename Playlist", isPresented: $renamePresented) {
+            TextField("Playlist name", text: $renameText)
+            Button("Rename") {
+                if let target = renameTarget {
+                    services.localPlaylists.rename(target.id, to: renameText)
+                }
+                renameTarget = nil
+            }
+            Button("Cancel", role: .cancel) { renameTarget = nil }
+        } message: {
+            Text("Enter a new name for this playlist.")
+        }
+        .alert("Delete Playlist?", isPresented: $deletePresented) {
+            Button("Delete", role: .destructive) {
+                if let target = deleteTarget {
+                    services.localPlaylists.delete(target.id)
+                    if services.selectedPlaylist?.id == target.id {
+                        services.selectedPlaylist = nil
+                    }
+                }
+                deleteTarget = nil
+            }
+            Button("Cancel", role: .cancel) { deleteTarget = nil }
+        } message: {
+            Text("This removes the playlist only. Your music files and library stay the same.")
+        }
+    }
+
+    private func groupHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 11, weight: .bold))
+            .foregroundColor(.white.opacity(0.55))
+            .textCase(.uppercase)
+            .padding(.horizontal, 10)
     }
 }
 
-/// One sidebar navigation row. The selected row gets a warm tan caramel capsule.
+/// One sidebar navigation row. The selected row gets a solid, readable highlight.
+/// Rows respond to hovering.
 private struct MacSidebarRow: View {
-    let tab: WavelyTab
+    let icon: String
+    let title: String
     let isSelected: Bool
+    var indent: Bool = false
     let action: () -> Void
+    @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: tab.icon)
-                    .font(.system(size: 17, weight: .semibold))
+                Image(systemName: icon)
+                    .font(.system(size: indent ? 14 : 17, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 22)
-                Text(tab.rawValue)
-                    .font(.system(size: 17, weight: .semibold))
+                Text(title)
+                    .font(.system(size: indent ? 14 : 16, weight: .semibold))
                     .foregroundColor(.white)
-                Spacer()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .padding(.vertical, indent ? 7 : 9)
             .background {
-                if isSelected {
-                    Capsule(style: .continuous)
-                        .fill(WavelyColors.sidebarSelection.opacity(0.92))
-                        .shadow(color: .black.opacity(0.22), radius: 6, y: 2)
-                } else {
-                    Color.clear
-                }
+                RoundedRectangle(cornerRadius: WavelyRadius.small, style: .continuous)
+                    .fill(backgroundColor)
             }
             .contentShape(Rectangle())
-            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(tab.rawValue)
+        .onHover { hovering = $0 }
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var backgroundColor: Color {
+        if isSelected { return WavelyColors.accent.opacity(0.95) }
+        if hovering { return Color.white.opacity(0.12) }
+        return Color.clear
     }
 }
 
@@ -273,17 +472,28 @@ private struct MacMainPanel: View {
     @EnvironmentObject var services: AppServices
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                // Floating toolbar title and settings button.
-                MacToolbarHeader()
-                    .padding(.horizontal, 18)
-                    .padding(.top, 14)
-                    .padding(.bottom, 14)
+        VStack(spacing: 0) {
+            // Floating toolbar title and appearance/settings menu.
+            MacToolbarHeader()
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 6)
 
-                HomeView(selectedTab: services.sidebarSelection)
+            Group {
+                if let playlist = services.selectedPlaylist {
+                    PlaylistPage(playlist: playlist)
+                } else {
+                    switch services.sidebarSelection {
+                    case .home:
+                        HomeView(selectedTab: .home)
+                    case .library:
+                        LibraryView()
+                    case .search:
+                        SearchView()
+                    }
+                }
             }
-            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(.clear)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -294,260 +504,373 @@ private struct MacMainPanel: View {
     }
 }
 
-/// Top-left toolbar title and top-right settings gear.
+/// Top-left section title and top-right appearance / settings menu.
 private struct MacToolbarHeader: View {
+    @EnvironmentObject var services: AppServices
     @AppStorage("wavelyAppearance") private var appearance = "system"
+    @Environment(\.openSettings) private var openSettings
+
+    private var sectionTitle: String {
+        if let playlist = services.selectedPlaylist { return playlist.title }
+        switch services.sidebarSelection {
+        case .home: return "Home"
+        case .search: return "Search"
+        case .library: return services.librarySection.title
+        }
+    }
 
     var body: some View {
         HStack {
-            Text("WavelymacOS")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.white.opacity(0.8))
+            Text(sectionTitle)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.white.opacity(0.85))
                 .lineLimit(1)
+                .truncationMode(.tail)
 
             Spacer()
 
-            SettingsGearButton(appearance: $appearance)
-        }
-        .padding(.top, 6)
-    }
-}
-
-/// Dark translucent round button that opens Settings and stays pinned while the panel scrolls.
-private struct SettingsGearButton: View {
-    @Binding var appearance: String
-
-    var body: some View {
-        Button {
-            if appearance == "system" {
-                appearance = colorScheme == .dark ? "light" : "dark"
-            } else if appearance == "dark" {
-                appearance = "light"
-            } else {
-                appearance = "system"
-            }
-        } label: {
-            Image(systemName: "gearshape.fill")
-                .font(.system(size: 17, weight: .heavy))
-                .foregroundColor(.white)
-                .frame(width: 40, height: 40)
-                .background {
-                    ZStack {
-                        Circle().fill(.ultraThinMaterial)
-                        Circle().fill(.regularMaterial)
-                    }
-                    .overlay(
-                        Circle()
-                            .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                    )
+            Menu {
+                Picker("Appearance", selection: $appearance) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
                 }
+                Divider()
+                Button("Settings…") { openSettings() }
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundColor(.white)
+                    .frame(width: 40, height: 40)
+                    .background {
+                        ZStack {
+                            Circle().fill(.ultraThinMaterial)
+                            Circle().fill(.regularMaterial)
+                        }
+                        .overlay(
+                            Circle()
+                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                        )
+                    }
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("Appearance and Settings")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Settings")
-    }
-
-    private var colorScheme: ColorScheme {
-        if appearance == "light" { return .light }
-        if appearance == "dark" { return .dark }
-        #if os(macOS)
-        return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
-        #else
-        return .dark
-        #endif
     }
 }
 
 /// Floating translucent player bar at the bottom of the main panel.
+/// Never hides the sidebar status. Shows a quiet empty player when nothing was played.
 private struct MacFloatingPlayer: View {
     @EnvironmentObject var services: AppServices
 
     var body: some View {
         if let track = services.appleMusic.currentTrack {
             MacFloatingPlayerBar(track: track)
+        } else {
+            MacEmptyPlayerBar()
         }
     }
 }
 
-/// The bottom player bar: controls, small artwork, title stack, progress line, star and ellipsis.
+/// Quiet empty player with disabled controls.
+private struct MacEmptyPlayerBar: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "waveform")
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundColor(.white.opacity(0.45))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nothing playing yet")
+                    .font(.wavely(14))
+                    .foregroundColor(.white.opacity(0.75))
+                Text("Pick a song to start playing")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.5))
+            }
+            Spacer()
+            HStack(spacing: 8) {
+                Image(systemName: "backward.end.fill")
+                Image(systemName: "play.fill")
+                Image(systemName: "forward.end.fill")
+            }
+            .font(.system(size: 13, weight: .heavy))
+            .foregroundColor(.white.opacity(0.35))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: 760)
+        .background(barBackground(ink: .white))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Player. Nothing playing yet.")
+    }
+}
+
+private func barBackground(ink: Color) -> some View {
+    ZStack {
+        RoundedRectangle(cornerRadius: WavelyRadius.hero, style: .continuous)
+            .fill(.ultraThinMaterial)
+        RoundedRectangle(cornerRadius: WavelyRadius.hero, style: .continuous)
+            .fill(.regularMaterial)
+        RoundedRectangle(cornerRadius: WavelyRadius.hero, style: .continuous)
+            .strokeBorder(ink.opacity(0.22), lineWidth: 1)
+    }
+    .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
+}
+
+/// The bottom player bar: controls, small artwork, title stack, draggable progress
+/// with elapsed and remaining time, favorite, shuffle, repeat, volume and menu.
 private struct MacFloatingPlayerBar: View {
     let track: UnifiedTrack
     @EnvironmentObject var services: AppServices
-    @State private var palette: ArtworkPalette?
+    @State private var dragTime: TimeInterval?
+
+    private var music: AppleMusicService { services.appleMusic }
+
+    private var duration: TimeInterval {
+        max(music.playbackDuration, track.duration)
+    }
 
     var body: some View {
-        let ink = barInk
-
         HStack(spacing: 8) {
             // Previous / play / next.
             Button {
-                services.appleMusic.playPrevious()
+                music.playPrevious()
             } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 13, weight: .heavy))
-                    .foregroundColor(ink)
+                    .foregroundColor(.white)
                     .frame(width: 32, height: 32)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Previous song")
 
             Button {
-                services.appleMusic.togglePlayPause()
+                music.togglePlayPause()
             } label: {
-                Image(systemName: services.appleMusic.isPlaying ? "pause.fill" : "play.fill")
+                Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 15, weight: .heavy))
-                    .foregroundColor(ink)
+                    .foregroundColor(.white)
                     .frame(width: 36, height: 36)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(music.isPlaying ? "Pause" : "Play")
 
             Button {
-                services.appleMusic.playNext()
+                music.playNext()
             } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 13, weight: .heavy))
-                    .foregroundColor(ink)
+                    .foregroundColor(.white)
                     .frame(width: 32, height: 32)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Next song")
 
-            // Small square album thumbnail.
-            ArtworkView(url: track.artworkURL, size: CGSize(width: 36, height: 36), cornerRadius: 6)
-                .onTapGesture { openNowPlaying(track) }
+            // Small square album thumbnail. Opens Now Playing.
+            Button {
+                services.nowPlayingTrack = track
+            } label: {
+                ArtworkView(url: track.artworkURL, size: CGSize(width: 36, height: 36), cornerRadius: 6)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open Now Playing")
 
             // Title / artist / progress stack.
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
+            VStack(alignment: .leading, spacing: 1) {
+                Button {
+                    services.nowPlayingTrack = track
+                } label: {
                     Text(track.title)
                         .font(.wavely(14))
-                        .foregroundColor(ink)
+                        .foregroundColor(.white)
                         .lineLimit(1)
-                    Spacer()
-                    StarButton(track: track)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-                .padding(.trailing, 4)
+                .buttonStyle(.plain)
 
                 Text(track.artistName)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(ink.opacity(0.72))
+                    .foregroundColor(.white.opacity(0.72))
                     .lineLimit(1)
-                    .padding(.top, 2)
 
                 if duration > 0 {
-                    ThinProgressLine()
-                        .padding(.top, 4)
+                    HStack(spacing: 6) {
+                        Text(TimeLabel.elapsed(dragTime ?? music.playbackTime))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.6))
+                            .monospacedDigit()
+                            .frame(width: 34, alignment: .trailing)
+                        DraggableProgressLine(duration: duration, dragTime: $dragTime) { time in
+                            music.seek(to: time)
+                        }
+                        Text(TimeLabel.remaining(max(0, duration - (dragTime ?? music.playbackTime))))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.6))
+                            .monospacedDigit()
+                            .frame(width: 38, alignment: .leading)
+                    }
                 }
             }
-            .contentShape(Rectangle())
-            .onTapGesture { openNowPlaying(track) }
 
             Spacer(minLength: 2)
 
-            // Ellipsis menu.
+            // Shuffle with a visible on or off state.
             Button {
-                openNowPlaying(track)
+                services.shuffleEnabled.toggle()
             } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .heavy))
-                    .foregroundColor(ink)
-                    .frame(width: 32, height: 32)
+                Image(systemName: "shuffle")
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundColor(services.shuffleEnabled ? WavelyColors.accentSoft : .white)
+                    .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(services.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+
+            // Repeat: off, all and one.
+            Button {
+                services.cycleRepeat()
+            } label: {
+                Image(systemName: services.repeatMode.icon)
+                    .font(.system(size: 13, weight: .heavy))
+                    .foregroundColor(services.repeatMode.isOn ? WavelyColors.accentSoft : .white)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(services.repeatMode.label)
+
+            // Favorite.
+            Button {
+                services.toggleFavorite(track)
+            } label: {
+                Image(systemName: services.isFavorite(track) ? "star.fill" : "star")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(services.isFavorite(track) ? .yellow : .white)
+                    .frame(width: 26, height: 26)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(services.isFavorite(track) ? "Remove from Favorites" : "Add to Favorites")
+
+            VolumeSlider(width: 56)
+
+            // Real menu instead of jumping to Now Playing.
+            SongMoreMenu(track: track, queue: music.queue, tint: .white, size: 30)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(maxWidth: 760)
-        .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(.regularMaterial)
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(ink.opacity(0.22), lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
-        }
+        .frame(maxWidth: 820)
+        .background(barBackground(ink: .white))
         .task(id: track.id) {
             await services.loadArtworkIfNeeded(for: track)
         }
-        .task(id: track.artworkURL) {
-            let url = track.artworkURL
-            guard let url else { palette = nil; return }
-            let loaded = await ArtworkPaletteLoader.palette(for: url)
-            if services.appleMusic.currentTrack?.artworkURL == url { palette = loaded }
-        }
-    }
-
-    private var barInk: Color {
-        guard let palette, palette.primaryLuminance > 0.6 else { return .white }
-        return Color(red: 0.08, green: 0.08, blue: 0.1)
-    }
-
-    private var duration: TimeInterval {
-        max(services.appleMusic.playbackDuration, track.duration)
-    }
-
-    private func openNowPlaying(_ track: UnifiedTrack) {
-        services.nowPlayingTrack = track
     }
 }
 
-/// Star outline / filled star button for the floating bar.
-private struct StarButton: View {
-    let track: UnifiedTrack
+/// Progress line that can be clicked or dragged. The time follows the pointer
+/// and the song jumps only when the pointer is released. Grows slightly on hover.
+private struct DraggableProgressLine: View {
+    let duration: TimeInterval
+    @Binding var dragTime: TimeInterval?
+    let onSeek: (TimeInterval) -> Void
     @EnvironmentObject var services: AppServices
-
-    var body: some View {
-        Button {
-            services.toggleFavorite(track)
-        } label: {
-            Image(systemName: services.isFavorite(track) ? "star.fill" : "star")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(services.isFavorite(track) ? .yellow : .white)
-                .frame(width: 22, height: 22)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(services.isFavorite(track) ? "Remove from favorites" : "Add to favorites")
-    }
-}
-
-/// Thin progress line with a small white dot at the filled end.
-private struct ThinProgressLine: View {
-    @EnvironmentObject var services: AppServices
-
-    private var music: AppleMusicService { services.appleMusic }
-    private var duration: TimeInterval {
-        max(music.playbackDuration, music.currentTrack?.duration ?? 0)
-    }
+    @State private var hovering = false
 
     var body: some View {
         GeometryReader { geometry in
             let width = max(geometry.size.width, 1)
-            let fraction = duration > 0 ? min(max(music.playbackTime / duration, 0), 1) : 0
+            let time = dragTime ?? services.appleMusic.playbackTime
+            let fraction = duration > 0 ? min(max(time / duration, 0), 1) : 0
+            let barHeight: CGFloat = hovering ? 5 : 3
             ZStack(alignment: .leading) {
                 Capsule(style: .continuous)
                     .fill(Color.white.opacity(0.25))
-                    .frame(height: 3)
+                    .frame(height: barHeight)
                 Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.85))
-                    .frame(width: max(3, width * CGFloat(fraction)), height: 3)
+                    .fill(Color.white.opacity(0.9))
+                    .frame(width: max(3, width * CGFloat(fraction)), height: barHeight)
                 Circle()
                     .fill(.white)
-                    .frame(width: 6, height: 6)
-                    .offset(x: max(3, width * CGFloat(fraction)) - 3)
+                    .frame(width: 7, height: 7)
+                    .offset(x: min(max(0, width * CGFloat(fraction) - 3.5), max(0, width - 7)))
             }
-            .frame(height: 3)
+            .frame(width: width, height: max(geometry.size.height, 7))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let f = min(max(value.location.x / width, 0), 1)
+                        dragTime = f * duration
+                    }
+                    .onEnded { value in
+                        let f = min(max(value.location.x / width, 0), 1)
+                        dragTime = nil
+                        onSeek(f * duration)
+                    }
+            )
         }
-        .frame(height: 3)
+        .frame(height: 14)
+        .disabled(duration <= 0)
+        .accessibilityElement()
+        .accessibilityLabel("Playback position")
+        .accessibilityValue("\(TimeLabel.elapsed(services.appleMusic.playbackTime)) of \(formattedDuration(duration))")
+    }
+}
+
+/// Small volume control for the player bar. Announces its value to VoiceOver.
+private struct VolumeSlider: View {
+    @EnvironmentObject var services: AppServices
+    var width: CGFloat = 60
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: services.volume <= 0.01 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white.opacity(0.7))
+            GeometryReader { geometry in
+                let w = max(geometry.size.width, 1)
+                ZStack(alignment: .leading) {
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(0.25))
+                        .frame(height: 3)
+                    Capsule(style: .continuous)
+                        .fill(Color.white.opacity(0.85))
+                        .frame(width: max(3, w * CGFloat(services.volume)), height: 3)
+                }
+                .frame(height: geometry.size.height)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            services.setVolume(Float(min(max(value.location.x / w, 0), 1)))
+                        }
+                )
+            }
+            .frame(width: width, height: 16)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Volume")
+        .accessibilityValue("\(Int((services.volume * 100).rounded())) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: services.setVolume(services.volume + 0.05)
+            case .decrement: services.setVolume(services.volume - 0.05)
+            @unknown default: break
+            }
+        }
     }
 }
 
 #endif
 
-// MARK: - iOS / watchOS roots (unchanged)
+// MARK: - iOS / watchOS roots
 
 #if os(iOS)
 struct PhoneRootView: View {
@@ -568,6 +891,8 @@ struct PhoneRootView: View {
             VStack(spacing: 10) {
                 if services.appleMusic.currentTrack != nil {
                     MiniPlayer()
+                } else {
+                    MiniPlayerEmptyView()
                 }
                 FloatingTabBar(selection: $tab)
             }
@@ -575,6 +900,18 @@ struct PhoneRootView: View {
             .padding(.bottom, 6)
         }
         .background(WavelyColors.canvas.ignoresSafeArea())
+        .sheet(item: $services.infoTrack) { track in
+            TrackInfoSheet(track: track)
+                .environmentObject(services)
+        }
+        .sheet(item: $services.selectedAlbum) { album in
+            AlbumPage(album: album)
+                .environmentObject(services)
+        }
+        .sheet(item: $services.selectedArtist) { artist in
+            ArtistPage(artist: artist)
+                .environmentObject(services)
+        }
     }
 }
 #endif

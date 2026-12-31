@@ -220,6 +220,12 @@ enum MusicAppBridge {
         _ = try run("tell application \"Music\" to set player position to \(literal)")
     }
 
+    /// Sets the Music app playback volume from 0 to 100.
+    static func setVolume(_ volume: Double) throws {
+        let value = Int((min(max(volume, 0), 1) * 100).rounded())
+        _ = try run("tell application \"Music\" to set sound volume to \(value)")
+    }
+
     /// Marks a track as a favorite (or clears it) in the Music app.
     static func setFavorite(persistentID: String, isFavorite: Bool) throws {
         let safeID = persistentID.filter { $0.isHexDigit }

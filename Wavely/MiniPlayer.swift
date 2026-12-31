@@ -106,17 +106,7 @@ struct MiniPlayer: View {
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    openNowPlaying(track)
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 15, weight: .heavy))
-                        .foregroundColor(ink)
-                        .frame(width: 32, height: 32)
-                        .wavelyGlass(Circle())
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
+                SongMoreMenu(track: track, queue: music.queue, tint: ink, size: 34)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -177,6 +167,46 @@ struct MiniPlayer: View {
 
     private var duration: TimeInterval {
         max(music.playbackDuration, music.currentTrack?.duration ?? 0)
+    }
+}
+
+/// Quiet empty mini player shown when nothing has been played yet. Controls are off.
+struct MiniPlayerEmptyView: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "waveform")
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundColor(WavelyColors.inkSecondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Nothing playing yet")
+                    .font(.wavely(13))
+                    .foregroundColor(WavelyColors.ink)
+                Text("Pick a song to start playing")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(WavelyColors.inkSecondary)
+            }
+            Spacer(minLength: 2)
+            HStack(spacing: 8) {
+                Image(systemName: "backward.end.fill")
+                Image(systemName: "play.fill")
+                Image(systemName: "forward.end.fill")
+            }
+            .font(.system(size: 13, weight: .heavy))
+            .foregroundColor(WavelyColors.inkSecondary.opacity(0.5))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 680)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(WavelyColors.chrome.opacity(0.5))
+                RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(WavelyColors.chromeBorder, lineWidth: 1)
+            }
+            .shadow(color: .black.opacity(0.14), radius: 16, y: 7)
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Player. Nothing playing yet.")
     }
 }
 

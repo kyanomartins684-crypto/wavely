@@ -3,6 +3,9 @@ import MusicKit
 import MediaPlayer
 import SwiftUI
 import Combine
+#if os(macOS)
+import AppKit
+#endif
 
 enum WavelyRuntime {
     static let isSimulator: Bool = {
@@ -26,7 +29,29 @@ final class AppServices: ObservableObject {
     /// Track IDs in favorite order, newest first.
     @Published var favoriteTrackIDs: [String] = []
     /// Sidebar selection kept on the Mac root so the toggle button can switch tabs.
-    @Published var sidebarSelection: WavelyTab = .home
+    @Published var sidebarSelection: WavelyTab = .home {
+        didSet { UserDefaults.standard.set(sidebarSelection.rawValue, forKey: "wavely.lastSection") }
+    }
+    /// Library subsection chosen in the sidebar.
+    @Published var librarySection: LibrarySection = .songs
+    /// The playlist opened from the sidebar, if any.
+    @Published var selectedPlaylist: LibraryPlaylist?
+    /// Sheets shared by menus across the app.
+    @Published var selectedAlbum: LibraryAlbum?
+    @Published var selectedArtist: LibraryArtist?
+    @Published var infoTrack: UnifiedTrack?
+    /// Playlists made inside Wavely.
+    @Published var localPlaylists = LocalPlaylistStore()
+    /// Shuffle on or off. Applies to the next queue that starts.
+    @Published var shuffleEnabled = false
+    /// Repeat off, all or one.
+    @Published var repeatMode: RepeatMode = .off
+    /// Playback volume from 0 to 1, used by the local player and the Music app.
+    @Published var volume: Float = 0.7
+    /// Recent search words, newest first.
+    @Published var recentSearches: [String] = []
+    /// Changes when the Search command is used, so the search field can take focus.
+    @Published var focusSearchToken = UUID()
 
     private var cancellables = Set<AnyCancellable>()
 
@@ -34,7 +59,22 @@ final class AppServices: ObservableObject {
         if let saved = UserDefaults.standard.stringArray(forKey: "wavely.favoriteTracks") {
             favoriteTrackIDs = saved
         }
+        appleMusic.loadListeningHistory()
+        if let saved = UserDefaults.standard.stringArray(forKey: "wavely.recentSearches") {
+            recentSearches = saved
+        }
+        if let savedSection = UserDefaults.standard.string(forKey: "wavely.lastSection"),
+           let tab = WavelyTab(rawValue: savedSection) {
+            sidebarSelection = tab
+        }
+        let savedVolume = UserDefaults.standard.object(forKey: "wavely.volume") as? Double ?? 0.7
+        volume = Float(min(max(savedVolume, 0), 1))
         appleMusic.localLibrary = localMusic
+        appleMusic.localAudio.player.volume = volume
+        $repeatMode
+            .receive(on: RunLoop.main)
+            .sink { [weak self] mode in self?.appleMusic.repeatMode = mode }
+            .store(in: &cancellables)
 
         // Favorites read from the Music app feed the Favorites playlist.
         appleMusic.$bridgeFavoriteIDs
@@ -114,6 +154,185 @@ final class AppServices: ObservableObject {
         }
     }
 
+    // MARK: - Listening history and ranking
+
+    /// Real play counts per track ID.
+    var playCounts: [String: Int] { appleMusic.playCounts }
+    /// Recently played track IDs, newest first.
+    var playHistory: [String] { appleMusic.playHistory }
+
+    /// All songs Wavely can show, from the library and from local files.
+    func allTracks() -> [UnifiedTrack] {
+        appleMusic.unifiedSongs + localMusic.tracks
+    }
+
+    /// Songs ranked by real play counts. Empty when nothing has been played yet.
+    func topSongs(limit: Int = 8) -> [UnifiedTrack] {
+        TrackRanking.topSongs(tracks: allTracks(), playCounts: playCounts, limit: limit)
+    }
+
+    /// Songs played recently, newest first.
+    func recentlyPlayedTracks(limit: Int = 12) -> [UnifiedTrack] {
+        TrackRanking.recent(ids: playHistory, tracks: allTracks(), limit: limit)
+    }
+
+    /// Local files and library songs added or released most recently.
+    func recentlyAddedTracks(limit: Int = 12) -> [UnifiedTrack] {
+        let locals = Array(localMusic.tracks.reversed())
+        let library = appleMusic.unifiedSongs.sorted {
+            ($0.releaseDate ?? .distantPast) > ($1.releaseDate ?? .distantPast)
+        }
+        var seen = Set<String>()
+        var out: [UnifiedTrack] = []
+        for track in locals + library where seen.insert(track.id).inserted {
+            out.append(track)
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
+    // MARK: - Volume, shuffle and repeat
+
+    /// Space key play/pause. Ignored while the user is typing in a text field.
+    func togglePlayPauseFromKeyboard() {
+        #if os(macOS)
+        if let responder = NSApp.keyWindow?.firstResponder, responder is NSTextView { return }
+        #endif
+        appleMusic.togglePlayPause()
+    }
+
+    func setVolume(_ value: Float) {
+        let clamped = min(max(value, 0), 1)
+        volume = clamped
+        UserDefaults.standard.set(Double(clamped), forKey: "wavely.volume")
+        appleMusic.localAudio.player.volume = clamped
+        #if os(macOS)
+        if appleMusic.currentTrack?.sourceType == .musicApp {
+            Task { try? MusicAppBridge.setVolume(Double(clamped)) }
+        }
+        #endif
+    }
+
+    func cycleRepeat() {
+        repeatMode = repeatMode.next
+    }
+
+    // MARK: - Queue actions
+
+    /// Plays tracks and shuffles them first when shuffle is on.
+    func playQueue(_ songs: [UnifiedTrack], startingAt startIndex: Int = 0, respectShuffle: Bool = false) {
+        guard !songs.isEmpty else { return }
+        var list = songs
+        var start = min(max(startIndex, 0), max(songs.count - 1, 0))
+        if respectShuffle, shuffleEnabled, songs.count > 1 {
+            let chosen = songs[start]
+            list = songs.shuffled()
+            start = list.firstIndex(where: { $0.id == chosen.id }) ?? 0
+        }
+        Task { try? await appleMusic.playQueue(list, startingAt: start) }
+    }
+
+    /// Adds a song right after the current song in the queue.
+    func playNext(_ track: UnifiedTrack) {
+        guard !appleMusic.queue.isEmpty else {
+            playQueue([track])
+            return
+        }
+        let insertAt = min(appleMusic.queueIndex + 1, appleMusic.queue.count)
+        appleMusic.queue.insert(track, at: insertAt)
+    }
+
+    /// Adds a song to the end of the queue.
+    func addToQueue(_ track: UnifiedTrack) {
+        if appleMusic.queue.isEmpty {
+            appleMusic.queue = [track]
+            appleMusic.queueIndex = 0
+        } else {
+            appleMusic.queue.append(track)
+        }
+    }
+
+    /// Removes one song from the queue without touching any files.
+    func removeFromQueue(at index: Int) {
+        guard appleMusic.queue.indices.contains(index) else { return }
+        appleMusic.queue.remove(at: index)
+        if index < appleMusic.queueIndex {
+            appleMusic.queueIndex -= 1
+        } else if index == appleMusic.queueIndex {
+            appleMusic.queueIndex = min(appleMusic.queueIndex, max(appleMusic.queue.count - 1, 0))
+        }
+    }
+
+    // MARK: - Lookups for menus and pages
+
+    func album(for track: UnifiedTrack) -> LibraryAlbum? {
+        guard !track.albumTitle.isEmpty else { return nil }
+        let albums = appleMusic.libraryAlbums
+        return albums.first {
+            $0.title.localizedCaseInsensitiveCompare(track.albumTitle) == .orderedSame
+                && (track.artistName.isEmpty || $0.artist.localizedCaseInsensitiveCompare(track.artistName) == .orderedSame)
+        } ?? albums.first { $0.title.localizedCaseInsensitiveCompare(track.albumTitle) == .orderedSame }
+    }
+
+    func artist(for track: UnifiedTrack) -> LibraryArtist? {
+        guard !track.artistName.isEmpty, track.artistName != "Unknown Artist" else { return nil }
+        if let found = appleMusic.libraryArtists.first(where: { $0.name.localizedCaseInsensitiveCompare(track.artistName) == .orderedSame }) {
+            return found
+        }
+        return LibraryArtist(id: "artist-\(track.artistName)", name: track.artistName, artworkURL: nil)
+    }
+
+    func artist(named name: String) -> LibraryArtist? {
+        guard !name.isEmpty else { return nil }
+        if let found = appleMusic.libraryArtists.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            return found
+        }
+        return LibraryArtist(id: "artist-\(name)", name: name, artworkURL: nil)
+    }
+
+    // MARK: - Local playlists
+
+    /// Makes a new local playlist and adds the song to it.
+    @discardableResult
+    func createPlaylist(with track: UnifiedTrack? = nil, name: String? = nil) -> LocalPlaylist? {
+        let playlistName = name ?? localPlaylists.suggestedName()
+        guard let playlist = localPlaylists.create(name: playlistName) else { return nil }
+        if let track {
+            localPlaylists.add(trackID: track.id, to: playlist.id)
+        }
+        return localPlaylists.playlist(id: playlist.id) ?? playlist
+    }
+
+    /// Resolves the songs of a local playlist, in playlist order.
+    func tracks(inLocalPlaylist playlist: LocalPlaylist) -> [UnifiedTrack] {
+        var lookup: [String: UnifiedTrack] = [:]
+        for track in allTracks() where lookup[track.id] == nil { lookup[track.id] = track }
+        return playlist.trackIDs.compactMap { lookup[$0] }
+    }
+
+    // MARK: - Search history and focus
+
+    func recordSearch(_ term: String) {
+        let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        recentSearches.removeAll { $0.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }
+        recentSearches.insert(trimmed, at: 0)
+        if recentSearches.count > 8 { recentSearches = Array(recentSearches.prefix(8)) }
+        UserDefaults.standard.set(recentSearches, forKey: "wavely.recentSearches")
+    }
+
+    func clearRecentSearches() {
+        recentSearches = []
+        UserDefaults.standard.removeObject(forKey: "wavely.recentSearches")
+    }
+
+    /// Opens Search and asks the search field to take focus.
+    func openSearch() {
+        sidebarSelection = .search
+        selectedPlaylist = nil
+        focusSearchToken = UUID()
+    }
+
 }
 
 final class AppleMusicService: ObservableObject {
@@ -148,6 +367,14 @@ final class AppleMusicService: ObservableObject {
     @Published var bridgePlaylistTracks: [String: [UnifiedTrack]] = [:]
     @Published var loadingPlaylistIDs: Set<String> = []
     @Published var bridgeFavoriteIDs: [String] = []
+    /// Real play counts per track ID.
+    @Published var playCounts: [String: Int] = [:]
+    /// Recently played track IDs, newest first.
+    @Published var playHistory: [String] = []
+    /// True when macOS denied permission to control the Music app.
+    @Published var musicAppPermissionDenied = false
+    /// Repeat mode, kept in sync by AppServices.
+    var repeatMode: RepeatMode = .off
 
     private var songLookup: [String: MusicKit.Song] = [:]
     private var musicAppObserver: Task<Void, Never>?
@@ -174,6 +401,7 @@ final class AppleMusicService: ObservableObject {
                 if self.currentTrack?.sourceType == .localFile {
                     self.currentTrack = track
                     self.isPlaying = playing
+                    self.updateNowPlayingInfo(track: track, playing: playing)
                 }
             }
         }
@@ -187,8 +415,12 @@ final class AppleMusicService: ObservableObject {
         localAudio.onTrackEnded = { [weak self] in
             Task { @MainActor in
                 guard let self, !self.queue.isEmpty, self.currentTrack?.sourceType == .localFile else { return }
-                if self.queueIndex + 1 < self.queue.count {
+                if self.repeatMode == .one {
+                    self.startQueueTrack(at: self.queueIndex)
+                } else if self.queueIndex + 1 < self.queue.count {
                     self.startQueueTrack(at: self.queueIndex + 1)
+                } else if self.repeatMode == .all {
+                    self.startQueueTrack(at: 0)
                 } else {
                     self.isPlaying = false
                     self.playbackTime = self.currentTrack?.duration ?? self.playbackTime
@@ -202,6 +434,28 @@ final class AppleMusicService: ObservableObject {
                 self.isPlaying = false
             }
         }
+    }
+
+    // MARK: - Listening history
+
+    /// Loads saved play counts and recent plays from disk.
+    func loadListeningHistory() {
+        if let saved = UserDefaults.standard.dictionary(forKey: "wavely.playCounts") as? [String: Int] {
+            playCounts = saved
+        }
+        if let saved = UserDefaults.standard.stringArray(forKey: "wavely.playHistory") {
+            playHistory = saved
+        }
+    }
+
+    /// Counts one real play of a song and moves it to the front of the history.
+    func recordPlay(_ track: UnifiedTrack) {
+        playCounts[track.id, default: 0] += 1
+        playHistory.removeAll { $0 == track.id }
+        playHistory.insert(track.id, at: 0)
+        if playHistory.count > 60 { playHistory = Array(playHistory.prefix(60)) }
+        UserDefaults.standard.set(playCounts, forKey: "wavely.playCounts")
+        UserDefaults.standard.set(playHistory, forKey: "wavely.playHistory")
     }
 
     // MARK: - Library views
@@ -285,32 +539,26 @@ final class AppleMusicService: ObservableObject {
 
         if musicAppConnected {
             let songs = bridgeTracks.filter { track in
-                track.title.localizedCaseInsensitiveContains(q)
-                    || track.artistName.localizedCaseInsensitiveContains(q)
-                    || track.albumTitle.localizedCaseInsensitiveContains(q)
+                SearchLogic.matches(query: q, fields: [track.title, track.artistName, track.albumTitle])
             }
             let albums = bridgeAlbums.filter { album in
-                album.title.localizedCaseInsensitiveContains(q)
-                    || album.artist.localizedCaseInsensitiveContains(q)
+                SearchLogic.matches(query: q, fields: [album.title, album.artist])
             }
-            let artists = bridgeArtists.filter { $0.name.localizedCaseInsensitiveContains(q) }
+            let artists = bridgeArtists.filter { SearchLogic.matches(query: q, fields: [$0.name]) }
             return LibrarySearchResult(songs: songs, albums: albums, artists: artists)
         }
 
         let songs = collectedSongs
             .filter { song in
-                song.title.localizedCaseInsensitiveContains(q)
-                    || song.artistName.localizedCaseInsensitiveContains(q)
-                    || (song.albumTitle ?? "").localizedCaseInsensitiveContains(q)
+                SearchLogic.matches(query: q, fields: [song.title, song.artistName, song.albumTitle ?? ""])
             }
             .map { UnifiedTrack.from($0) }
         let albums = collectedAlbums
             .filter { album in
-                album.title.localizedCaseInsensitiveContains(q)
-                    || album.artistName.localizedCaseInsensitiveContains(q)
+                SearchLogic.matches(query: q, fields: [album.title, album.artistName])
             }
             .map { LibraryAlbum(from: $0) }
-        let artists = libraryArtists.filter { $0.name.localizedCaseInsensitiveContains(q) }
+        let artists = libraryArtists.filter { SearchLogic.matches(query: q, fields: [$0.name]) }
         return LibrarySearchResult(songs: songs, albums: albums, artists: artists)
     }
 
@@ -489,6 +737,7 @@ final class AppleMusicService: ObservableObject {
             applyMusicAppLibrary(tracks: library.tracks, playlists: library.playlists)
             bridgeFavoriteIDs = library.favoriteIDs
             musicAppConnected = true
+            musicAppPermissionDenied = false
             hasSynced = true
             lastSyncedAt = Date()
             isSyncing = false
@@ -500,6 +749,9 @@ final class AppleMusicService: ObservableObject {
             isSyncing = false
             lastError = error.localizedDescription
             statusMessage = error.localizedDescription
+            if let bridgeError = error as? MusicAppBridgeError, case .automationDenied = bridgeError {
+                musicAppPermissionDenied = true
+            }
             return false
         }
     }
@@ -778,6 +1030,7 @@ final class AppleMusicService: ObservableObject {
             await MainActor.run {
                 self.currentTrack = firstResolved
                 self.isPlaying = true
+                self.recordPlay(firstResolved)
             }
         } else {
             localAudio.play(tracks: songs)
@@ -797,6 +1050,7 @@ final class AppleMusicService: ObservableObject {
         guard queue.indices.contains(index) else { return }
         queueIndex = index
         let track = queue[index]
+        recordPlay(track)
         switch track.sourceType {
         case .localFile:
             playbackError = nil
@@ -999,28 +1253,57 @@ final class AppleMusicService: ObservableObject {
         Task { try? await player.skipToPreviousEntry() }
     }
 
+    private enum RemoteAction {
+        case play, pause, toggle, next, previous
+    }
+
+    /// Routes the keyboard media keys and headphone buttons to the real player.
+    /// When the Music app is the active source, the command is passed on to it instead
+    /// of being handled twice.
     func setupRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
+        let commands = [
+            center.playCommand,
+            center.pauseCommand,
+            center.togglePlayPauseCommand,
+            center.nextTrackCommand,
+            center.previousTrackCommand
+        ]
+        for command in commands {
+            command.isEnabled = true
+            command.removeTarget(nil)
+        }
 
-        center.playCommand.isEnabled = true
-        center.pauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.isEnabled = true
+        center.playCommand.addTarget { [weak self] _ in self?.handleRemote(.play) ?? .commandFailed }
+        center.pauseCommand.addTarget { [weak self] _ in self?.handleRemote(.pause) ?? .commandFailed }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.handleRemote(.toggle) ?? .commandFailed }
+        center.nextTrackCommand.addTarget { [weak self] _ in self?.handleRemote(.next) ?? .commandFailed }
+        center.previousTrackCommand.addTarget { [weak self] _ in self?.handleRemote(.previous) ?? .commandFailed }
+    }
 
-        center.playCommand.removeTarget(nil)
-        center.pauseCommand.removeTarget(nil)
-        center.togglePlayPauseCommand.removeTarget(nil)
-
-        center.playCommand.addTarget { _ in
+    private func handleRemote(_ action: RemoteAction) -> MPRemoteCommandHandlerStatus {
+        if currentTrack?.sourceType == .musicApp {
+            // The Music app handles its own media keys. Do not act twice.
+            return .noSuchContent
+        }
+        if currentTrack?.sourceType == .localFile {
+            switch action {
+            case .play: localAudio.resume()
+            case .pause: localAudio.pause()
+            case .toggle: localAudio.togglePlayPause()
+            case .next: playNext()
+            case .previous: playPrevious()
+            }
+            isPlaying = localAudio.isPlaying
+            updateNowPlayingInfo(track: currentTrack, playing: isPlaying)
+            return .success
+        }
+        switch action {
+        case .play:
             Task { try? await self.player.play() }
-            return .success
-        }
-
-        center.pauseCommand.addTarget { _ in
-            Task { self.player.pause() }
-            return .success
-        }
-
-        center.togglePlayPauseCommand.addTarget { _ in
+        case .pause:
+            player.pause()
+        case .toggle:
             Task {
                 if case .playing = self.player.state.playbackStatus {
                     self.player.pause()
@@ -1028,8 +1311,35 @@ final class AppleMusicService: ObservableObject {
                     try? await self.player.play()
                 }
             }
-            return .success
+        case .next:
+            Task { try? await self.player.skipToNextEntry() }
+        case .previous:
+            Task { try? await self.player.skipToPreviousEntry() }
         }
+        return .success
+    }
+
+    /// Shows the correct cover, title and progress for local files in the system Now Playing panel.
+    func updateNowPlayingInfo(track: UnifiedTrack?, playing: Bool) {
+        guard let track, track.sourceType == .localFile else { return }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: track.title,
+            MPMediaItemPropertyArtist: track.artistName,
+            MPMediaItemPropertyAlbumTitle: track.albumTitle,
+            MPMediaItemPropertyPlaybackDuration: max(playbackDuration, track.duration),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: playbackTime,
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? 1.0 : 0.0
+        ]
+        #if canImport(UIKit)
+        if let url = track.artworkURL, let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        }
+        #elseif os(macOS)
+        if let url = track.artworkURL, let image = NSImage(contentsOf: url) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        }
+        #endif
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
     #endif
 }

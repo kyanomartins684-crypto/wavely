@@ -214,6 +214,17 @@ private struct QueueListView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                Button {
+                    services.removeFromQueue(at: index)
+                } label: {
+                    Image(systemName: "minus.circle")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.6))
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove \(track.title) from the queue")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

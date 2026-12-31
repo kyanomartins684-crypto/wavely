@@ -7,9 +7,11 @@ struct PlaylistPage: View {
 
     private var music: AppleMusicService { services.appleMusic }
     private var isFavorites: Bool { playlist.id == "favorites" }
+    private var localPlaylist: LocalPlaylist? { services.localPlaylists.playlist(id: playlist.id) }
 
     private var tracks: [UnifiedTrack] {
         if isFavorites { return services.favoriteTracks }
+        if let localPlaylist { return services.tracks(inLocalPlaylist: localPlaylist) }
         return music.tracks(forPlaylist: playlist)
     }
 
@@ -79,9 +81,7 @@ struct PlaylistPage: View {
                         }
                         .padding(.top, 26)
                     } else if tracks.isEmpty {
-                        Text(isFavorites
-                             ? "No favorite songs yet. Tap the star on a song to add it here."
-                             : "No songs from this playlist are available in your library.")
+                        Text(emptyMessage)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundColor(.white.opacity(0.75))
                             .multilineTextAlignment(.center)
@@ -98,7 +98,10 @@ struct PlaylistPage: View {
                                     track: track,
                                     isCurrent: music.currentTrack?.id == track.id,
                                     tracks: tracks,
-                                    index: index
+                                    index: index,
+                                    onRemove: localPlaylist == nil ? nil : {
+                                        services.localPlaylists.remove(trackID: track.id, from: playlist.id)
+                                    }
                                 )
                             }
                         }
@@ -111,10 +114,16 @@ struct PlaylistPage: View {
             }
         }
         .task(id: playlist.id) {
-            if !isFavorites {
+            if !isFavorites && localPlaylist == nil {
                 await music.loadPlaylistTracks(playlist)
             }
         }
+    }
+
+    private var emptyMessage: String {
+        if isFavorites { return "No favorite songs yet. Tap the star on a song to add it here." }
+        if localPlaylist != nil { return "This playlist is empty. Use the ••• menu on any song and choose Add to Playlist." }
+        return "No songs from this playlist are available in your library."
     }
 }
 
@@ -124,11 +133,12 @@ private struct PlaylistTrackRow: View {
     let isCurrent: Bool
     let tracks: [UnifiedTrack]
     let index: Int
+    var onRemove: (() -> Void)? = nil
     @EnvironmentObject var services: AppServices
 
     var body: some View {
         Button {
-            Task { try? await services.appleMusic.playQueue(tracks, startingAt: index) }
+            services.playQueue(tracks, startingAt: index)
         } label: {
             HStack(spacing: 12) {
                 ArtworkView(url: track.artworkURL, size: CGSize(width: 48, height: 48), cornerRadius: 10)
@@ -156,6 +166,17 @@ private struct PlaylistTrackRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            SongActionButtons(track: track, queue: tracks)
+            if let onRemove {
+                Divider()
+                Button(role: .destructive) {
+                    onRemove()
+                } label: {
+                    Label("Remove from Playlist", systemImage: "minus.circle")
+                }
+            }
+        }
         .task(id: track.id) {
             await services.loadArtworkIfNeeded(for: track)
         }

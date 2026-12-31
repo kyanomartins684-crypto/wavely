@@ -1,6 +1,7 @@
 import SwiftUI
 
 // Single clean missing-art placeholder used across the app.
+// A missing cover shows the Wavely waveform logo on a soft background.
 struct ArtworkPlaceholder: View {
     let size: CGSize
 
@@ -8,17 +9,16 @@ struct ArtworkPlaceholder: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    WavelyColors.accent,
-                    WavelyColors.accent.opacity(0.65),
-                    Color.black.opacity(0.85)
+                    WavelyColors.accent.opacity(0.55),
+                    WavelyColors.accent.opacity(0.28),
+                    Color.black.opacity(0.55)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
-            .background(Color.black)
-            Image(systemName: "music.note")
-                .font(.system(size: min(size.width, size.height) * 0.4, weight: .heavy))
-                .foregroundColor(.white.opacity(0.94))
+            Image(systemName: "waveform")
+                .font(.system(size: min(size.width, size.height) * 0.32, weight: .heavy))
+                .foregroundColor(.white.opacity(0.92))
         }
         .frame(width: size.width, height: size.height)
     }
@@ -52,6 +52,7 @@ struct ArtworkView: View {
             }
         }
         .frame(width: size.width, height: size.height)
+        .clipped()
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 
@@ -161,16 +162,21 @@ struct ConnectStateView: View {
     }
 }
 
-/// Light list row: artwork, title, artist, and an ellipsis button that opens Now Playing.
+/// Light list row: artwork, title, artist, and a three-dot button that opens the song menu.
 struct SongRow: View {
     let track: UnifiedTrack
+    var queue: [UnifiedTrack]? = nil
     @EnvironmentObject var services: AppServices
     @State private var showingNowPlaying = false
 
     var body: some View {
         HStack(spacing: 8) {
             Button {
-                Task { try? await services.appleMusic.playQueue([track]) }
+                if let queue, let index = queue.firstIndex(where: { $0.id == track.id }) {
+                    services.playQueue(queue, startingAt: index)
+                } else {
+                    services.playQueue([track])
+                }
             } label: {
                 HStack(spacing: 12) {
                     ArtworkView(url: track.artworkURL, size: CGSize(width: 54, height: 54), cornerRadius: 12)
@@ -190,22 +196,12 @@ struct SongRow: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                #if os(macOS)
-                services.nowPlayingTrack = track
-                #else
-                showingNowPlaying = true
-                #endif
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .heavy))
-                    .foregroundColor(WavelyColors.ink.opacity(0.5))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            SongMoreMenu(track: track, queue: queue, tint: WavelyColors.ink.opacity(0.55), size: 36)
         }
         .padding(.vertical, 4)
+        .contextMenu {
+            SongActionButtons(track: track, queue: queue)
+        }
         .task(id: track.id) {
             await services.loadArtworkIfNeeded(for: track)
         }
@@ -223,46 +219,58 @@ struct HeroSongRow: View {
     let index: Int
     let track: UnifiedTrack
     var isCurrent: Bool = false
+    var tab: WavelyTab = .home
     var queue: [UnifiedTrack]? = nil
     @EnvironmentObject var services: AppServices
 
     var body: some View {
-        Button {
-            if let queue, let index = queue.firstIndex(where: { $0.id == track.id }) {
-                Task { try? await services.appleMusic.playQueue(queue, startingAt: index) }
-            } else {
-                Task { try? await services.appleMusic.playQueue([track]) }
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Text("\(index)")
-                    .font(.wavely(15))
-                    .foregroundColor(.white.opacity(0.55))
-                    .frame(width: 20, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.title)
+        HStack(spacing: 6) {
+            Button {
+                if let queue, let index = queue.firstIndex(where: { $0.id == track.id }) {
+                    Task { try? await services.appleMusic.playQueue(queue, startingAt: index) }
+                } else {
+                    Task { try? await services.appleMusic.playQueue([track]) }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Text("\(index)")
                         .font(.wavely(15))
-                        .foregroundColor(isCurrent ? WavelyColors.accentSoft : .white)
-                        .lineLimit(1)
-                    Text(track.artistName)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.white.opacity(0.65))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if track.duration > 0 {
-                    Text(formattedDuration(track.duration))
-                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(.white.opacity(0.55))
+                        .frame(width: 20, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.wavely(15))
+                            .foregroundColor(isCurrent ? WavelyColors.accentSoft : .white)
+                            .lineLimit(1)
+                        Text(track.artistName)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if track.duration > 0 {
+                        Text(formattedDuration(track.duration))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.55))
+                    }
+                    if isCurrent {
+                        Image(systemName: services.appleMusic.isPlaying ? "waveform" : "pause.fill")
+                            .font(.system(size: 14, weight: .heavy))
+                            .foregroundColor(WavelyColors.accentSoft)
+                            .frame(width: 26)
+                            .accessibilityLabel(services.appleMusic.isPlaying ? "Now playing" : "Paused")
+                    }
                 }
-                Image(systemName: isCurrent ? "waveform" : "ellipsis")
-                    .font(.system(size: 15, weight: .heavy))
-                    .foregroundColor(.white.opacity(0.75))
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
             }
-            .padding(.vertical, 7)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            SongMoreMenu(track: track, queue: queue, tint: .white.opacity(0.75), size: 28)
         }
-        .buttonStyle(.plain)
+        .contextMenu {
+            SongActionButtons(track: track, queue: queue)
+        }
     }
 }
 

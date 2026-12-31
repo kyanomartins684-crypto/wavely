@@ -5,8 +5,6 @@ struct HomeView: View {
     @EnvironmentObject var services: AppServices
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("wavelyAppearance") private var appearance = "system"
-    @State private var infoTrack: UnifiedTrack?
-    @State private var infoAlbum: LibraryAlbum?
     @State private var showMovpkgImporter = false
 
     init(selectedTab: WavelyTab? = nil) {
@@ -95,14 +93,6 @@ struct HomeView: View {
         .background(WavelyColors.canvas.ignoresSafeArea())
         .ignoresSafeArea(edges: .top)
         .modifier(MovpkgImporterModifier(isPresented: $showMovpkgImporter))
-        .sheet(item: $infoTrack) { track in
-            NowPlayingView(song: track)
-                .environmentObject(services)
-        }
-        .sheet(item: $infoAlbum) { album in
-            AlbumPage(album: album)
-                .environmentObject(services)
-        }
         .onChange(of: selectedTab) { _, tab in
             services.sidebarSelection = tab
         }
@@ -195,16 +185,45 @@ struct HomeView: View {
         )
     }
 
+    /// True when the hero song is the one really playing now.
+    private var heroIsPlaying: Bool {
+        guard let heroTrack else { return false }
+        return music.currentTrack?.id == heroTrack.id && music.isPlaying
+    }
+
+    private var heroAlbumName: String? {
+        if let track = heroTrack { return track.albumTitle.isEmpty ? nil : track.albumTitle }
+        return heroAlbum?.title
+    }
+
+    private var heroSource: String {
+        if let track = heroTrack { return track.qualityInfo.detailLabel }
+        if let album = heroAlbum {
+            var parts: [String] = ["Album"]
+            if let year = album.releaseYear { parts.append(year) }
+            if let count = album.trackCount { parts.append("\(count) tracks") }
+            return parts.joined(separator: " · ")
+        }
+        return "Wavely"
+    }
+
     private var heroContent: some View {
         VStack(spacing: 16) {
             VStack(spacing: 12) {
-                // Square album artwork with a thin white rim.
-                ArtworkView(url: heroArtworkURL, size: CGSize(width: 246, height: 246), cornerRadius: 16)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(.white.opacity(0.9), lineWidth: 1.25)
-                    )
-                    .shadow(color: .black.opacity(0.35), radius: 26, y: 14)
+                // Square album artwork with a thin white rim. Cropped to fill.
+                Button {
+                    if let heroTrack { services.nowPlayingTrack = heroTrack }
+                } label: {
+                    ArtworkView(url: heroArtworkURL, size: CGSize(width: 246, height: 246), cornerRadius: 16)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(.white.opacity(0.9), lineWidth: 1.25)
+                        )
+                        .shadow(color: .black.opacity(0.35), radius: 26, y: 14)
+                }
+                .buttonStyle(.plain)
+                .disabled(heroTrack == nil)
+                .accessibilityLabel("Open Now Playing")
 
                 VStack(spacing: 4) {
                     Text(heroTitle)
@@ -213,94 +232,190 @@ struct HomeView: View {
                         .shadow(color: .black.opacity(0.25), radius: 12, y: 4)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
-                    Text(heroSubtitle)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
-                        .lineLimit(1)
-                    if let heroMeta {
-                        Text(heroMeta)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.66))
-                            .lineLimit(1)
+
+                    if !heroSubtitle.isEmpty {
+                        Button {
+                            openHeroArtist()
+                        } label: {
+                            Text(heroSubtitle)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.white)
+                                .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+                                .lineLimit(1)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Artist: \(heroSubtitle)")
+                        .accessibilityHint("Opens the artist page")
                     }
+
+                    if let albumName = heroAlbumName {
+                        Button {
+                            openHeroAlbum()
+                        } label: {
+                            Text(albumName)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.88))
+                                .lineLimit(1)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Album: \(albumName)")
+                        .accessibilityHint("Opens the album page")
+                    }
+
+                    Text(heroSource)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.66))
+                        .lineLimit(1)
                 }
                 .padding(.horizontal, 12)
 
-                // Control row: shuffle, white play pill, info.
+                // Control row: shuffle with state, white Play/Pause pill, info.
                 HStack(spacing: 16) {
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(
-                            Circle()
-                                .fill(.regularMaterial)
-                        )
-                        .overlay(
-                            Circle()
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                        )
-                        .frame(width: 52, height: 52)
-                        .contentShape(Circle())
-                        .overlay {
-                            Image(systemName: "shuffle")
-                                .font(.system(size: 18, weight: .heavy))
-                                .foregroundColor(.white)
-                        }
-                        .onTapGesture { shuffleHero() }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Shuffle")
+                    Button {
+                        services.shuffleEnabled.toggle()
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.system(size: 18, weight: .heavy))
+                            .foregroundColor(.white)
+                            .frame(width: 52, height: 52)
+                            .background(circleGlass(selected: services.shuffleEnabled))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(services.shuffleEnabled ? "Shuffle on" : "Shuffle off")
+                    .accessibilityHint("Switches shuffle on or off")
 
-                    PlayPillButton(title: "Play", icon: "play.fill") { playHero() }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Play")
-                        .onTapGesture { playHero() }
+                    PlayPillButton(
+                        title: heroIsPlaying ? "Pause" : "Play",
+                        icon: heroIsPlaying ? "pause.fill" : "play.fill"
+                    ) {
+                        toggleHeroPlayback()
+                    }
+                    .accessibilityLabel(heroIsPlaying ? "Pause" : "Play")
 
-                    Circle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(
-                            Circle()
-                                .fill(.regularMaterial)
-                        )
-                        .overlay(
-                            Circle()
-                                .strokeBorder(.white.opacity(0.22), lineWidth: 1)
-                        )
-                        .frame(width: 52, height: 52)
-                        .contentShape(Circle())
-                        .overlay {
-                            Image(systemName: "info.circle")
-                                .font(.system(size: 18, weight: .heavy))
-                                .foregroundColor(.white)
-                        }
-                        .onTapGesture { openHeroInfo() }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Info")
+                    Button {
+                        openHeroInfo()
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 18, weight: .heavy))
+                            .foregroundColor(.white)
+                            .frame(width: 52, height: 52)
+                            .background(circleGlass(selected: false))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Song information")
                 }
                 .padding(.top, 6)
             }
             .padding(.horizontal, 20)
 
-            // "Top Songs" heading.
-            if !topSongs.isEmpty {
+            homeRows
+        }
+    }
+
+    private func circleGlass(selected: Bool) -> some View {
+        ZStack {
+            Circle().fill(.ultraThinMaterial)
+            Circle().fill(selected ? WavelyColors.accent.opacity(0.95) : Color.clear)
+            if !selected {
+                Circle().fill(.regularMaterial)
+            }
+            Circle().strokeBorder(.white.opacity(selected ? 0.5 : 0.22), lineWidth: 1)
+        }
+    }
+
+    // MARK: - Home rows
+
+    @ViewBuilder private var homeRows: some View {
+        let top = services.topSongs(limit: 8)
+        let recentPlayed = services.recentlyPlayedTracks(limit: 12)
+        let added = services.recentlyAddedTracks(limit: 12)
+
+        VStack(alignment: .leading, spacing: WavelySpace.xl) {
+            // Top Songs is based on real play counts. Hidden when there are none yet.
+            if !top.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Top Songs")
-                        .font(.wavely(22))
-                        .foregroundColor(.white)
-                        .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
-                        .padding(.bottom, 2)
-                    ForEach(Array(topSongs.enumerated()), id: \.element.id) { index, track in
+                    HStack {
+                        Text("Top Songs")
+                            .font(.wavely(22))
+                            .foregroundColor(.white)
+                            .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
+                        Spacer()
+                        seeAllButton("Top Songs") { openLibrary(.songs) }
+                    }
+                    ForEach(Array(top.enumerated()), id: \.element.id) { index, track in
                         HeroSongRow(
                             index: index + 1,
                             track: track,
                             isCurrent: music.currentTrack?.id == track.id,
-                            tab: selectedTab
+                            tab: selectedTab,
+                            queue: top
                         )
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, 8)
+            }
+
+            if !recentPlayed.isEmpty {
+                coverRow(title: "Recently Played", tracks: recentPlayed, seeAllSection: .songs)
+            }
+
+            if !added.isEmpty {
+                coverRow(title: "Recently Added", tracks: added, seeAllSection: .recentlyAdded)
             }
         }
+        .padding(.top, 8)
+    }
+
+    private func coverRow(title: String, tracks: [UnifiedTrack], seeAllSection: LibrarySection) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(title)
+                    .font(.wavely(22))
+                    .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
+                Spacer()
+                seeAllButton(title) { openLibrary(seeAllSection) }
+            }
+            .padding(.horizontal, 20)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 14) {
+                    ForEach(tracks) { track in
+                        HomeTrackCard(track: track, queue: tracks)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
+        }
+    }
+
+    private func seeAllButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 2) {
+                Text("See All")
+                    .font(.system(size: 12, weight: .bold))
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+            }
+            .foregroundColor(.white.opacity(0.78))
+            .padding(.vertical, 6)
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("See all \(title)")
+    }
+
+    private func openLibrary(_ section: LibrarySection) {
+        services.librarySection = section
+        services.selectedPlaylist = nil
+        services.sidebarSelection = .library
     }
 
     // MARK: - Light panel
@@ -481,32 +596,44 @@ struct HomeView: View {
     private func playHero() {
         if let track = heroTrack {
             let queue = [track] + recent.filter { $0.id != track.id }
-            Task { try? await music.playQueue(queue) }
+            services.playQueue(queue, respectShuffle: true)
         } else if let album = heroAlbum {
             let tracks = music.tracks(forAlbum: album)
             guard !tracks.isEmpty else { return }
-            Task { try? await music.playQueue(tracks) }
+            services.playQueue(tracks, respectShuffle: true)
         }
     }
 
-    private func shuffleHero() {
-        var pool = recent.isEmpty ? songs : recent
-        if pool.isEmpty, let album = heroAlbum {
-            pool = music.tracks(forAlbum: album)
+    /// Plays or pauses the hero song. Fires only once per click.
+    private func toggleHeroPlayback() {
+        if let track = heroTrack, music.currentTrack?.id == track.id {
+            music.togglePlayPause()
+        } else {
+            playHero()
         }
-        guard !pool.isEmpty else { return }
-        Task { try? await music.playQueue(pool.shuffled()) }
     }
 
     private func openHeroInfo() {
         if let track = heroTrack {
-            #if os(macOS)
-            services.nowPlayingTrack = track
-            #else
-            infoTrack = track
-            #endif
+            services.infoTrack = track
         } else if let album = heroAlbum {
-            infoAlbum = album
+            services.selectedAlbum = album
+        }
+    }
+
+    private func openHeroArtist() {
+        if let track = heroTrack, let artist = services.artist(for: track) {
+            services.selectedArtist = artist
+        } else if let album = heroAlbum, let artist = services.artist(named: album.artist) {
+            services.selectedArtist = artist
+        }
+    }
+
+    private func openHeroAlbum() {
+        if let track = heroTrack, let album = services.album(for: track) {
+            services.selectedAlbum = album
+        } else if let album = heroAlbum {
+            services.selectedAlbum = album
         }
     }
 

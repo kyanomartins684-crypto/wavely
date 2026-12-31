@@ -1,18 +1,54 @@
 # Wavely
 
-**What it is:** A music player for Mac, iPhone and iPad that plays Apple Music and your own audio, with a liquid‑glass Apple Music‑style interface.
+**What it is:** A music player for Mac, iPhone and iPad that plays Apple Music and your own audio, with a calm, clear interface.
 
 ## Features
 
-- Home screen with album‑art‑tinted background
-- Library view (playlists, favourites, recently played)
-- Search
-- Mini player at the bottom
-- Now Playing screen
-- Favourite star synced to Music app
-- .movpkg playback (user‑provided files)
-- Light and dark mode
-- Album‑art tinted sidebar/background
+- Home hero with the current or last song: cover, title, clickable artist and album, source
+- Hero Play button that reads Play or Pause and matches real playback
+- Hero Shuffle button with a visible on or off state
+- Info panel with the facts the library really has: album, year, genre, length, play count, file type
+- Top Songs ranked by real play counts (hidden when nothing has been played yet)
+- Recently Played and Recently Added rows that scroll sideways, each with a See All link
+- Sidebar with Home, Library (Songs, Albums, Artists, Recently Added) and your Playlists
+- Local playlists: make, rename, reorder by dragging, delete with confirmation, add songs from any song menu
+- Make playlists on the Mac from the plus button next to Playlists
+- Songs table with title, artist, album, length and favorite, with the playing song marked
+- Albums grid, album page with year, song count, total length, Play and Shuffle, artist page
+- Search with automatic focus, live results grouped into Songs, Albums, Artists and Playlists, recent searches and Escape to clear
+- Mini player with previous, play or pause, next, cover, title, artist, draggable progress bar, elapsed and remaining time, favorite, shuffle, three-state repeat (off, all, one), volume and a real song menu
+- Quiet empty player when nothing has been played yet
+- Now Playing with a large cover, all controls and a queue panel where songs can be removed or played at once
+- Song menus (three dots or right-click): Play, Play Next, Add to Queue, Add to Playlist, Favorite, Go to Album, Go to Artist, Show in Finder for local files and Get Info
+- System media keys and the system Now Playing panel for local files, with the right cover, title and progress
+- Appearance choice: System, Light or Dark, remembered between launches
+- Settings window with appearance, volume at launch and plain-language notes
+- Connection status with symbol, color, plain words, a Try Again button and the macOS permission location
+- Favorites synced to the Music app
+- .movpkg playback (user-provided files, no API key, no account)
+- VoiceOver labels, announced slider values and a visible keyboard focus
+
+## Shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Play or pause | Space (ignored while typing) |
+| Next song | Command + Right Arrow |
+| Previous song | Command + Left Arrow |
+| Volume up | Command + Up Arrow |
+| Volume down | Command + Down Arrow |
+| Search | Command + F |
+| Main commands | Menu bar → Playback |
+
+## Limits
+
+- **Music app playlists are read-only.** The Music app does not let Wavely rename, reorder or delete its playlists. Those menu items are disabled and say why.
+- **Repeat one and repeat all apply to local files and Music app queues.** MusicKit streaming does not offer a repeat setting to apps, so repeat is not applied there.
+- **Volume applies to local files and to the Music app.** MusicKit streaming does not offer a volume setting to apps.
+- **Lyrics are not shown.** Wavely has no lyric source for its library or files, so it does not show made-up words.
+- **Accent color comes from the system.** Wavely uses the macOS and iOS accent color, so the Settings window does not offer a separate one.
+- **iPhone and iPad do not control the Music app.** That feature exists only on the Mac. The touch layout hides it and never shows broken controls.
+- **Space for play and pause needs the app in front.** Media keys work from anywhere for local files.
 
 ## Requirements
 
@@ -29,13 +65,13 @@ Get the latest release from the **Releases** page.
 ### Mac app
 
 ```bash
-xcodebuild build -project Wavely.xcodeproj -target WavelymacOS -sdk macosx26.2 -configuration Release CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project Wavely.xcodeproj -target WavelymacOS -sdk macosx -configuration Release CODE_SIGNING_ALLOWED=NO
 ```
 
 ### iPhone / iPad app
 
 ```bash
-xcodebuild build -project Wavely.xcodeproj -target Wavely -sdk iphoneos26.2 -configuration Release CODE_SIGNING_ALLOWED=NO
+xcodebuild build -project Wavely.xcodeproj -target Wavely -sdk iphoneos -configuration Release CODE_SIGNING_ALLOWED=NO
 ```
 
 ### Install on Mac
@@ -45,7 +81,8 @@ xcodebuild build -project Wavely.xcodeproj -target Wavely -sdk iphoneos26.2 -con
 
 ## Troubleshooting & FAQ
 
-- **Apple Music .movpkg files:** Files from Apple Music are encrypted and will not play outside the Music app.
+- **Apple Music .movpkg files:** Files from Apple Music are encrypted and will not play outside the Music app.
+- **Wavely cannot control Music:** Open System Settings → Privacy & Security → Automation and allow Wavely to control Music, then press Try Again in the sidebar.
 - If the app won’t launch, run `codesign --force --deep --sign - Wavely.app` and then right‑click → Open.
 
 ## Testing
@@ -57,6 +94,13 @@ xcodebuild test -project Wavely.xcodeproj -scheme WavelymacOS -destination 'plat
 ```
 
 Every push is checked by GitHub Actions: it builds the Mac app, builds the iPhone/iPad app, and runs the unit tests.
+
+## Changelog
+
+- **1.2.0** – Big improvement update: the toolbar title now shows the current section instead of the internal target name; the selected sidebar row has a solid readable highlight; the sidebar gains Library rows (Songs, Albums, Artists, Recently Added) and a Playlists group with a New Playlist button; the connection status has a symbol, a Try Again button and the macOS permission location; hero Play changes to Pause and fires once; hero Shuffle shows on and off; the Info button opens a real facts panel; Top Songs uses real play counts and hides when empty; Recently Played and Recently Added rows and See All links are added; the floating player has draggable progress with elapsed and remaining time, shuffle, repeat (off, all, one), volume, a real song menu and a quiet empty state; song menus work from three dots and right-click; the Mac gets keyboard shortcuts, menu bar commands, system media keys for local files, a Settings window and an appearance menu; Search gets auto-focus, Command F, accent-insensitive matching, playlist results, recent searches and Escape to clear; album pages show total length; missing covers show the waveform logo; the Library gains a Recently Added section; tests grew from 30 to 43.
+- **1.1.1** – macOS look refresh: rounded window with transparent title bar, one full-bleed blurred album backdrop across both columns, dark frosted-glass sidebar card with traffic lights and sidebar toggle, tan caramel selected row, centered white-rimmed hero artwork with large title, artist and Apple Music line, shuffle + white Play pill + info controls, Top Songs heading, and a floating translucent bottom player bar.
+- **1.1.0** – macOS look refresh: rounded window chrome, dark glass sidebar card, single blurred album backdrop, centered hero with white-rimmed artwork, white Play pill and floating player bar.
+- **1.0.0** – Initial release: Home, Library, Search, mini player, Now Playing, favourites, .movpkg playback, light/dark, album‑art tint.
 
 ## Contributing
 
@@ -70,8 +114,3 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Issues labeled `good first issue` are sm
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-## Changelog
-
-- **1.1.0** – macOS look refresh: rounded window chrome, dark glass sidebar card with traffic lights and sidebar toggle, tan caramel selected row, single blurred album backdrop across both columns, centered white-rimmed hero with large title/artist/Apple Music line, shuffle + white Play pill + info controls, "Top Songs" heading, and a floating translucent bottom player bar with controls, small artwork, title stack, progress line, star and ellipsis.
-- **1.0.0** – Initial release: Home, Library, Search, mini player, Now Playing, favourites, .movpkg playback, light/dark, album‑art tint.

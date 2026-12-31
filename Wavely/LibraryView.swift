@@ -5,13 +5,12 @@ import UniformTypeIdentifiers
 
 struct LibraryView: View {
     @EnvironmentObject var services: AppServices
-    @State private var section = 0
     @State private var showImporter = false
 
     private var music: AppleMusicService { services.appleMusic }
     private var localSongs: [UnifiedTrack] { services.localMusic.tracks }
     private let gridColumns = [GridItem(.adaptive(minimum: 150), spacing: 14)]
-    private let sections = ["Songs", "Albums", "Artists", "Playlists"]
+    private var sections: [LibrarySection] { LibrarySection.allCases }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -202,25 +201,45 @@ struct LibraryView: View {
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    ForEach(Array(sections.enumerated()), id: \.offset) { index, title in
-                        ChipButton(title: title, isSelected: section == index) {
-                            withAnimation(.snappy(duration: 0.2)) { section = index }
+                    ForEach(sections) { item in
+                        ChipButton(title: item.title, isSelected: services.librarySection == item) {
+                            withAnimation(.snappy(duration: 0.2)) { services.librarySection = item }
                         }
                     }
                 }
                 .padding(.horizontal, 20)
             }
 
-            switch section {
-            case 0:
+            switch services.librarySection {
+            case .songs:
                 songsSection
-            case 1:
+            case .albums:
                 albumsSection
-            case 2:
+            case .artists:
                 artistsSection
-            default:
-                playlistsSection
+            case .recentlyAdded:
+                recentlyAddedSection
             }
+        }
+    }
+
+    @ViewBuilder
+    private var recentlyAddedSection: some View {
+        let recent = services.recentlyAddedTracks(limit: 60)
+        if recent.isEmpty {
+            EmptyStateView(
+                icon: "clock",
+                title: "Nothing added yet",
+                message: "Add music files from Your Music, or connect the Music app to fill your library."
+            )
+        } else {
+            LazyVStack(spacing: 6) {
+                ForEach(recent) { track in
+                    SongRow(track: track, queue: recent)
+                    Divider().overlay(WavelyColors.hairline)
+                }
+            }
+            .padding(.horizontal, 20)
         }
     }
 
@@ -232,7 +251,7 @@ struct LibraryView: View {
         } else {
             LazyVStack(spacing: 6) {
                 ForEach(songs) { track in
-                    SongRow(track: track)
+                    SongRow(track: track, queue: songs)
                     Divider().overlay(WavelyColors.hairline)
                 }
             }

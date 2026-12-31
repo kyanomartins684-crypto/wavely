@@ -118,6 +118,7 @@ enum WavelyTab: String, CaseIterable, Identifiable {
 struct HeroBackground: View {
     let artworkURL: URL?
     @State private var palette: ArtworkPalette = .fallback
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ZStack {
@@ -128,7 +129,7 @@ struct HeroBackground: View {
                 endPoint: .bottom
             )
 
-            if let artworkURL {
+            if !reduceTransparency, let artworkURL {
                 AsyncImage(url: artworkURL) { phase in
                     if case .success(let image) = phase {
                         image
@@ -141,11 +142,13 @@ struct HeroBackground: View {
                 }
             }
 
+            // Gentle dimming layer between the background and the content,
+            // so white text and controls stay readable over any cover.
             LinearGradient(
                 colors: [
-                    Color.black.opacity(0.05),
-                    Color.black.opacity(0.28),
-                    Color.black.opacity(0.80)
+                    Color.black.opacity(reduceTransparency ? 0.40 : 0.28),
+                    Color.black.opacity(reduceTransparency ? 0.55 : 0.42),
+                    Color.black.opacity(0.82)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
