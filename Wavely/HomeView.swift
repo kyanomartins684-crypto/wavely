@@ -85,23 +85,27 @@ struct HomeView: View {
     }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 0) {
-                heroSection
-                lightPanel
+        // Read the top safe area so the title bar starts below the status bar and the notch,
+        // while the hero gradient still fills the area behind them.
+        GeometryReader { proxy in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    heroSection(topInset: showsTitle ? proxy.safeAreaInsets.top : 0)
+                    lightPanel
+                }
             }
-        }
-        .background(WavelyColors.canvas.ignoresSafeArea())
-        .ignoresSafeArea(edges: .top)
-        .modifier(MovpkgImporterModifier(isPresented: $showMovpkgImporter))
-        .onChange(of: selectedTab) { _, tab in
-            services.sidebarSelection = tab
+            .background(WavelyColors.canvas.ignoresSafeArea())
+            .ignoresSafeArea(edges: .top)
+            .modifier(MovpkgImporterModifier(isPresented: $showMovpkgImporter))
+            .onChange(of: selectedTab) { _, tab in
+                services.sidebarSelection = tab
+            }
         }
     }
 
     // MARK: - Hero
 
-    private var heroSection: some View {
+    private func heroSection(topInset: CGFloat) -> some View {
         VStack(spacing: 0) {
             if showsTitle {
                 HStack(spacing: 8) {
@@ -116,8 +120,9 @@ struct HomeView: View {
                 }
                 .foregroundColor(.white)
                 .padding(.horizontal, 20)
-                .padding(.top, 4)
+                .padding(.top, topInset + 10)
                 .padding(.bottom, 16)
+                .frame(minHeight: 56)
             }
 
             if !music.isConnected {
