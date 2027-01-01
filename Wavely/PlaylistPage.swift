@@ -23,7 +23,13 @@ struct PlaylistPage: View {
 
     private var metaLine: String {
         let count = tracks.isEmpty ? (playlist.trackCount ?? 0) : tracks.count
-        return "Playlist • \(count) tracks"
+        let seconds = tracks.reduce(0.0) { total, track in
+            total + (track.duration.isFinite && track.duration > 0 ? track.duration : 0)
+        }
+        let label = "Playlist • \(count) tracks"
+        guard seconds > 0 else { return label }
+        let minutes = max(1, Int((seconds / 60).rounded()))
+        return "\(label) • \(minutes) min"
     }
 
     var body: some View {
